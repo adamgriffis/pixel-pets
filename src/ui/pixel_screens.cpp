@@ -1,6 +1,7 @@
 // Secondary portrait screens: the treat-catch game, settings, pet picker
 // and travel (scene) picker.
 #include "pixel_internal.h"
+#include "../pets.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -395,16 +396,25 @@ void drawSplash(M5Canvas& c, uint32_t e, float progress, const char* status) {
 
   // The pet walks on, then hops and sends up hearts.
   constexpr int kFeetY = 250;
-  if (packs::hasActivePet()) {
+  // Only a hatched pet walks on (an egg keeps its species a surprise), at
+  // its own size for its stage.
+  const pets::Pet* out = pets::active();
+  const bool hatched = out && out->g.stage != growth::Stage::Egg;
+  const int sq = hatched ? pets::homeScaleQ(*out) : 8;
+  if (out && !hatched && e >= 500) {
+    // Not hatched yet: its egg wobbles in its nest.
+    drawEggWobbling(c, out->species, kW / 2, kFeetY, 6, out->g.warmth, now);
+  }
+  if (packs::hasActivePet() && hatched) {
     const uint32_t walkStart = 500, walkMs = 1300;
     if (e < walkStart + walkMs) {
       const float t = e < walkStart ? 0 : (e - walkStart) / (float)walkMs;
       const int x = -50 + (int)((kW / 2 + 50) * easeOut(t));
-      drawPetAt(c, x, kFeetY, PetState::Walk, now, 2, false);
+      drawPetAtQ(c, x, kFeetY, PetState::Walk, now, sq, false);
     } else {
       const uint32_t t = e - walkStart - walkMs;
       const int hop = t < 1200 ? (int)(fabsf(sinf(t / 150.0f)) * 14) : 0;
-      drawPetAt(c, kW / 2, kFeetY - hop, PetState::Happy, now, 2, false);
+      drawPetAtQ(c, kW / 2, kFeetY - hop, PetState::Happy, now, sq, false);
       for (int i = 0; i < 4; ++i) {
         const uint32_t age = (t + i * 400) % 1600;
         if (t < (uint32_t)i * 400) continue;

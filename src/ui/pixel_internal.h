@@ -7,7 +7,7 @@
 
 namespace pixel_app {
 
-enum class Screen : uint8_t { Home, Game, Settings, Pets, Travel, Friends, Camera, Gallery, Timer };
+enum class Screen : uint8_t { Home, Game, Settings, Pets, Travel, Friends, Camera, Gallery, Timer, Adopt, Album };
 
 void   goTo(Screen s, uint32_t now);      // with a pixel-wipe transition
 Screen current();
@@ -23,6 +23,34 @@ void drawPetAt(M5Canvas& c, int x, int feet, packs::PetState st, uint32_t now,
                int scale, bool flip = false);
 pixel_art::Tint tintFor(const View& v);
 const char* sceneFor(const View& v);
+
+// Same, at scaleQ/4 x (pets grow from small to full size).
+void drawPetAtQ(M5Canvas& c, int x, int feet, packs::PetState st, uint32_t now,
+                int scaleQ, bool flip = false);
+
+// pixel_pets.cpp: the den (Screen::Pets), the adopt nest, the egg and name card on Home.
+void    drawDen(M5Canvas& c, const View& v);
+Command touchDen(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
+void    denReset();
+void    drawAdopt(M5Canvas& c, const View& v);
+Command touchAdopt(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
+void    adoptReset(uint32_t seed);
+// Home while the pet is an egg or there's no pet: returns true if it drew.
+bool    drawNursery(M5Canvas& c, const View& v);
+bool    touchNursery(M5Canvas& c, const View& v, int x, int y, bool wasPressed, Command& out);
+void    drawNameCard(M5Canvas& c, const View& v);
+bool    touchNameCard(const View& v, int x, int y, bool wasPressed, Command& out);
+void    sprout(M5Canvas& c, int x, int y, uint8_t speed);
+const char* stageLabel(uint8_t stage);
+void    drawEggWobbling(M5Canvas& c, const char* species, int x, int feet, int scaleQ,
+                        uint8_t warmth, uint32_t now);
+// The animal album (Screen::Album): a card per species, unlocked when a pet of
+// it grows up.
+void    drawAlbum(M5Canvas& c, const View& v);
+Command touchAlbum(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
+void    albumReset();
+// pixel_app.cpp: word-wraps text centred on cx; returns the line count.
+int     wrapText(M5Canvas& c, const char* text, int maxW, int cx, int y, bool draw);
 
 // Big rounded "chunky" button used by the secondary screens.
 void button(M5Canvas& c, int x, int y, int w, int h, const char* label,

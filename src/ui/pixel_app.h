@@ -61,7 +61,21 @@ struct View {
   // Daily walks.
   uint32_t       stepsToday;
   uint16_t       stepsPerTreat;
+  // Pets: hatching, growing up and the den (pets.h).
+  uint8_t        petStage;       // growth::Stage; kNoPet when the device has none
+  int            petScaleQ;      // home-screen size in quarters (8 = 2x)
+  uint8_t        eggWarmth;      // 0..100 while an egg
+  uint8_t        growSpeed;      // growth::Speed
+  uint16_t       growDays;       // days to adult at full speed, 0 when adult
+  bool           naming;         // the "Say hi to ..." name card is up
+  const char*    speciesName;    // "Gray wolf"
+  const char*    morphName;      // "Black"
+  uint8_t        adoptBlock;     // pets::AdoptBlock
+  const char*    growingName;    // a still-growing pet's name, for the Adopt reason
+  uint8_t        growingCount;
+  uint8_t        petCount, maxPets;
 };
+constexpr uint8_t kNoPet = 255;
 
 enum class Cmd : uint8_t {
   None,
@@ -80,10 +94,17 @@ enum class Cmd : uint8_t {
   CameraShutter,                 // arg: 1 = with the face filter
   PhotoView, PhotoDelete,        // arg: photo index
   ShowFact,                      // a fun fact about the pet's species
+  WarmEgg,                       // a rub on the egg
+  Adopt,                         // arg: egg choice (adoptChoice())
+  KeepName, NewName,             // the name card after hatching
+  BringOut,                      // arg: roster index
+  Release,                       // arg: roster index, back to the wild
+  AlbumOpen,                     // arg: pack index, a card was opened
+  AlbumCall,                     // arg: pack index, play its real call
 };
 struct Command { Cmd cmd = Cmd::None; int arg = 0; };
 
-enum class Anim : uint8_t { None, Feed, Play, Clean, Tickle, Greet, Gather, Wake, Refuse };
+enum class Anim : uint8_t { None, Feed, Play, Clean, Tickle, Greet, Gather, Wake, Refuse, Hatch, GrowUp, Warm };
 
 void    draw(M5Canvas& c, const View& v);
 // Every touch frame (press, hold, release).
@@ -96,9 +117,15 @@ bool    busy(uint32_t now);      // an animation is running
 // A card the pet "tells" over the home scene; a tap closes it.
 void    showFact(const char* title, const char* text, uint32_t now);
 bool    factShowing(uint32_t now);
-bool    atHome();
+bool    atHome();                // the home screen is showing, no panel open
+// Species id of egg choice i on the adopt screen.
+const char* adoptChoice(int i);
+// The kid-facing growth line for the Info panel, built from the view.
+void    growthLine(const View& v, char* out, size_t n);
+// Text for a disabled Adopt button, or "" when adopting is allowed.
+void    adoptReason(const View& v, char* out, size_t n);
 // Boot splash: the pet's home scene, the wordmark dropping in and the pet
 // walking on. `progress` 0..1 fills the heart bar; `status` sits below it.
-void    drawSplash(M5Canvas& c, uint32_t elapsedMs, float progress, const char* status);                // the home screen is showing, no panel open
+void    drawSplash(M5Canvas& c, uint32_t elapsedMs, float progress, const char* status);
 
 }  // namespace pixel_app

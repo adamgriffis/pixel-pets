@@ -6,7 +6,7 @@
 // still drawn by face.cpp; when a pack pet is active, the renderer draws its
 // sprite frames instead of the procedural head (see face.cpp).
 //
-// .pxpk v1/v2 (little-endian), produced by tools/make_pack.py:
+// .pxpk v1/v2/v3 (little-endian), produced by tools/make_pack.py:
 //   char     magic[4]    "PXPK"
 //   uint8_t  version     1 (5 states) or 2 (up to kPackStateCount states;
 //                        the first 5 must have frames, the rest may be 0)
@@ -20,6 +20,11 @@
 //   uint16_t palette[paletteLen]   RGB565
 //   uint8_t  pixels[]    cell*cell palette indices per frame, states in
 //                        order, frames in order within a state
+//   v3 tail:
+//   char "MRPH", uint8_t morphCount, then per morph: char name[16],
+//                        uint8_t weight, uint8_t hasPalette, [uint16_t palette[paletteLen]]
+//   char "EGG\0", uint8_t eggPaletteLen, [uint16_t palette[], uint8_t frames (1 egg, 2 + nest),
+//                        uint8_t pixels[frames][cell*cell]]
 #include <Arduino.h>
 #include <M5Unified.h>
 
@@ -56,7 +61,25 @@ const char* activeName();
 // `flipX` mirrors the sprite (Walk faces right; flip it to walk left).
 void drawActive(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, int scale = 3,
                 bool flipX = false);
+// Same, at scaleQ/4 x (pets draw smaller while they grow up).
+void drawActiveQ(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, int scaleQ,
+                 bool flipX = false);
 bool hasState(PetState state);   // the active pack has its own frames for it
+// Colours of the active pet: one of the pack's morphs plus a per-pet jitter.
+void setSkin(uint8_t morph, uint32_t seed);
+
+// Format v3 extras of any installed pack, by id. Loaded on first use.
+uint8_t     morphsOf(const char* id, uint8_t* weights);   // 0 if not installed
+const char* morphName(const char* id, uint8_t morph);
+bool        hasEgg(const char* id);
+void        drawEgg(M5Canvas& c, const char* id, int cx, int cy, int scaleQ);
+void        drawNest(M5Canvas& c, const char* id, int cx, int cy, int scaleQ);   // same cell as the egg
+// The same frame as data (64x64 indices + 256 skin colours) for the parent page.
+bool        previewData(const char* id, uint8_t morph, uint32_t seed, uint16_t* pal256,
+                        const uint8_t** px);
+// First idle frame in a given skin (den, passport).
+void        drawPetPreview(M5Canvas& c, const char* id, uint8_t morph, uint32_t seed,
+                           int cx, int cy, int scaleQ);
 // First idle frame of installed pack `i` (for pickers). Cached after first use.
 void drawPreview(M5Canvas& c, uint8_t i, int cx, int cy, int scale = 1);
 
