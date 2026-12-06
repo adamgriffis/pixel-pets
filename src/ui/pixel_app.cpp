@@ -106,7 +106,7 @@ const char* stripText(const View& v) {
   if (v.sick)                                 return "I DON'T FEEL GOOD";
   if (v.needs.fullness < 30)                  return "I'M HUNGRY";
   if (v.pileCount > 0)                        return "IT'S STINKY IN HERE";
-  if (v.needs.energy < 25)                    return "I'M SLEEPY";
+  if (v.needs.energy < energy::kTiredBelow)   return "I'M SLEEPY";
   if (v.needs.happiness < 30)                 return "PLAY WITH ME!";
   if (v.needs.happiness > 80)                 return "I LOVE YOU!";
   return v.petName && v.petName[0] ? "HI THERE!" : "HI THERE!";
@@ -128,10 +128,10 @@ constexpr int kMenuCount = 6;
 void careTiles(const View& v, Tile* t) {
   const bool food = v.apples + v.berries + v.fish > 0;
   t[0] = {Icon::Feed,  "FEED",  food && !v.sleeping};
-  t[1] = {Icon::Play,  "PLAY",  !v.sleeping && v.needs.energy >= 8};
+  t[1] = {Icon::Play,  "PLAY",  !v.sleeping && energy::canDo(energy::kPlay, v.needs.energy)};
   t[2] = {Icon::Clean, "CLEAN", v.pileCount > 0};
   t[3] = v.sleeping ? Tile{Icon::Sleep, "WAKE", true} : Tile{Icon::Sleep, "SLEEP", true};
-  t[4] = {Icon::Basket, "GATHER", !v.sleeping && v.needs.energy >= 5};
+  t[4] = {Icon::Basket, "GATHER", !v.sleeping && energy::canDo(energy::kGather, v.needs.energy)};
   t[5] = {Icon::Heart, "TICKLE", !v.sleeping};
 }
 Cmd careCmd(const View& v, int i) {
@@ -140,7 +140,7 @@ Cmd careCmd(const View& v, int i) {
   return k[i];
 }
 void menuTiles(const View& v, Tile* t) {
-  t[0] = {Icon::Games,    "GAMES",   !v.sleeping && v.needs.energy >= 10};
+  t[0] = {Icon::Games,    "GAMES",   !v.sleeping && energy::canDo(energy::kGame, v.needs.energy)};
   t[1] = {Icon::Friends,  "FRIENDS", !v.sleeping};
   t[2] = {Icon::Camera,   "CAMERA",  !v.sleeping};
   t[3] = {Icon::Timer,    "TIMER",   true};
