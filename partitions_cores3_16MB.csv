@@ -1,9 +1,11 @@
 # Custom 16 MB partition table for M5Stack CoreS3 (cores3 + visu envs).
-# Zwei OTA-App-Slots à 7,5 MB (gegenüber ~2,7 MB Firmware reichlich Reserve)
-# plus eine 960 KB LittleFS-Partition für Pet-Selfies (max 5 JPEGs à ~30 KB).
-# Name,   Type, SubType, Offset,   Size,    Flags
+# Two 4 MB OTA app slots (firmware is ~2.7 MB) and an 8 MB LittleFS
+# "storage" partition mounted at /fs: content packs (/fs/packs) and pet
+# selfies. The partition table can't change over OTA, so storage was made
+# large up front to leave room for packs added over WiFi later.
+# Name,   Type, SubType, Offset,   Size,     Flags
 nvs,      data, nvs,     0x9000,   0x5000,
 otadata,  data, ota,     0xe000,   0x2000,
-app0,     app,  ota_0,   0x10000,  0x780000,
-app1,     app,  ota_1,   0x790000, 0x780000,
-photos,   data, spiffs,  0xF10000, 0xF0000,
+app0,     app,  ota_0,   0x10000,  0x400000,
+app1,     app,  ota_1,   0x410000, 0x400000,
+storage,  data, spiffs,  0x810000, 0x7F0000,
