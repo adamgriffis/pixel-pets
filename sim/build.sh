@@ -95,6 +95,7 @@ echo "$FLAGS_SIG" > "$OBJ/.flags"
 rm -rf "$OBJ/packs" "$OBJ/fs"
 python3 "$ROOT/tools/make_pack.py" "$ROOT/packs/src/sprites.json" -o "$OBJ/fs/packs" >/dev/null
 python3 "$ROOT/tools/make_scene.py" "$ROOT/packs/scenes/scenes.json" -o "$OBJ/fs/scenes" >/dev/null
+python3 "$ROOT/tools/make_items.py" "$ROOT/packs/items/items.json" -o "$OBJ/fs/items.pxit" >/dev/null
 
 em++ "${COMMON[@]}" "${OBJS[@]}" -o "$OUT/pixelpets.js" \
   --embed-file "$OBJ/fs@/fs" \

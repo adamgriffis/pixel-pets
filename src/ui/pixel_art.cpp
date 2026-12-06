@@ -269,11 +269,82 @@ const char* const kItems[(int)Item::Count][12] = {
   /* Coin */   {"...oooooo...", "..oyyyyyyo..", ".oyyoyyyyyo.", ".oyyoyyyyyo.", ".oyyoyyyyyo.", ".oyyoyyyyyo.", ".oyyyyyyyyo.", "..oyyyyyyo..", "...oooooo...", "............", "............", "............"},
   /* BowlEmpty */{"............", "............", "............", "............", "............", "kkkkkkkkkkkk", "kbbbbbbbbbbk", ".kbbbbbbbbk.", ".kblbbbbbbk.", "..kbbbbbbk..", "...kkkkkk...", "............"},
   /* BowlFull */ {"............", "............", "...nnonn....", "..nonnnon...", ".nnnonnnnn..", "kkkkkkkkkkkk", "kbbbbbbbbbbk", ".kbbbbbbbbk.", ".kblbbbbbbk.", "..kbbbbbbk..", "...kkkkkk...", "............"},
+  /* Stink */    {"............", "...g..g.....", "..g..g......", "...g..g.....", "..g..g......", "............", "............", "............", "............", "............", "............", "............"},
 };
+
+// Atlas names per Item; two names = two animation frames.
+const char* const kAtlasNames[(int)Item::Count][2] = {
+  {"apple", nullptr}, {"berries", nullptr}, {"fish", nullptr}, {"meat", nullptr},
+  {"leaf", nullptr}, {"bug", nullptr}, {"ball", nullptr}, {"plush_mouse", nullptr},
+  {"teddy", nullptr}, {"bone", nullptr}, {"frisbee", nullptr}, {"poop", nullptr},
+  {"soap_bubble", nullptr}, {"sponge", nullptr}, {"sparkle_1", "sparkle_2"},
+  {"water_drop", nullptr}, {"zzz", nullptr}, {"heart_small", nullptr}, {"star", nullptr},
+  {"coin", nullptr}, {"bowl_empty", nullptr}, {"bowl_full", nullptr},
+  {"stink_cloud_1", "stink_cloud_2"},
+};
+
+struct Atlas {
+  bool     tried = false, ok = false;
+  uint8_t  size = 0, count = 0;
+  uint16_t pal[256] = {};
+  uint8_t* px = nullptr;
+  int8_t   slot[(int)Item::Count][2];
+} g_atlas;
+
+void loadAtlas() {
+  g_atlas.tried = true;
+  memset(g_atlas.slot, -1, sizeof g_atlas.slot);
+  String path = String(kStorageRoot) + "/items.pxit";
+  FILE* f = fopen(path.c_str(), "rb");
+  if (!f) return;
+  uint8_t h[8];
+  char names[64][16];
+  bool ok = fread(h, 1, 8, f) == 8 && memcmp(h, "PXIT", 4) == 0 && h[4] == 1 &&
+            h[5] >= 8 && h[5] <= 32 && h[6] > 0 && h[6] <= 64 && h[7] > 0;
+  if (ok) ok = fread(names, 16, h[6], f) == h[6];
+  uint8_t raw[512];
+  if (ok) ok = fread(raw, 1, 2u * h[7], f) == 2u * h[7];
+  if (ok) {
+    for (int i = 0; i < h[7]; ++i) g_atlas.pal[i + 1] = (uint16_t)(raw[2 * i] | (raw[2 * i + 1] << 8));
+    const size_t n = (size_t)h[6] * h[5] * h[5];
+    g_atlas.px = (uint8_t*)allocBig(n);
+    ok = g_atlas.px && fread(g_atlas.px, 1, n, f) == n;
+  }
+  fclose(f);
+  if (!ok) { free(g_atlas.px); g_atlas.px = nullptr; return; }
+  g_atlas.size = h[5];
+  g_atlas.count = h[6];
+  for (int it = 0; it < (int)Item::Count; ++it)
+    for (int k = 0; k < 2; ++k) {
+      const char* want = kAtlasNames[it][k];
+      for (int j = 0; want && j < g_atlas.count; ++j)
+        if (strncmp(names[j], want, 16) == 0) { g_atlas.slot[it][k] = (int8_t)j; break; }
+    }
+  g_atlas.ok = true;
+}
 }  // namespace
 
 void drawItem(M5Canvas& c, Item it, int cx, int cy, int scale) {
   if ((int)it >= (int)Item::Count) return;
+  if (!g_atlas.tried) loadAtlas();
+  if (g_atlas.ok && g_atlas.slot[(int)it][0] >= 0) {
+    int k = 0;
+    if (g_atlas.slot[(int)it][1] >= 0 && (millis() / 220) % 2) k = 1;
+    const int n = g_atlas.size;
+    const uint8_t* px = g_atlas.px + (size_t)g_atlas.slot[(int)it][k] * n * n;
+    const int x0 = cx - n * scale / 2, y0 = cy - n * scale / 2;
+    for (int y = 0; y < n; ++y) {
+      int x = 0;
+      while (x < n) {
+        const uint8_t idx = px[y * n + x];
+        int run = 1;
+        while (x + run < n && px[y * n + x + run] == idx) ++run;
+        if (idx) c.fillRect(x0 + x * scale, y0 + y * scale, run * scale, scale, g_atlas.pal[idx]);
+        x += run;
+      }
+    }
+    return;
+  }
   const char* const* rows = kItems[(int)it];
   const int x0 = cx - 6 * scale, y0 = cy - 6 * scale;
   for (int y = 0; y < 12; ++y) {

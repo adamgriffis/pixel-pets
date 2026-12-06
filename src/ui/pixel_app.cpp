@@ -143,12 +143,7 @@ void drawPiles(M5Canvas& c, const int16_t* xs, uint8_t n, uint32_t now, bool sti
     const int px = 16 + (xs[i] * (kW - 32)) / 320;
     const int py = kFeet - 4 + (i % 2) * 5;
     pixel_art::drawItem(c, Item::Poop, px, py, 1);
-    if (stink) {
-      const int ph = (int)((now / 180 + i * 3) % 6);
-      const uint16_t col = lgfx::color565(150, 170, 90);
-      c.drawPixel(px - 3 + (ph & 1), py - 9 - ph, col);
-      c.drawPixel(px + 3 - (ph & 1), py - 12 - ph, col);
-    }
+    if (stink) pixel_art::drawItem(c, Item::Stink, px, py - 14 - (int)((now / 300 + i) % 3), 1);
   }
 }
 

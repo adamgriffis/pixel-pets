@@ -29,10 +29,11 @@ enum class Item : uint8_t {
   Apple, Berries, Fish, Meat, Leaf, Bug,
   Ball, PlushMouse, Teddy, Bone, Frisbee,
   Poop, Soap, Sponge, Sparkle, Drop, Zzz, Heart, Star, Coin,
-  BowlEmpty, BowlFull,
+  BowlEmpty, BowlFull, Stink,
   Count
 };
-// Centred on (cx, cy). Icons are 16x16 at scale 1.
+// Centred on (cx, cy). Drawn from /fs/items.pxit (16x16, tools/make_items.py)
+// when present, else from small built-in sketches. Sparkle and Stink animate.
 void drawItem(M5Canvas& c, Item it, int cx, int cy, int scale = 2);
 
 }  // namespace pixel_art
