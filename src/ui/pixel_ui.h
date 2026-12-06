@@ -66,7 +66,8 @@ struct Tile {
   bool        enabled;
 };
 // `progress` 0..1 animates the slide (1 = fully open).
-void panel(M5Canvas& c, const char* title, const Tile* tiles, int count, float progress = 1.0f);
+void panel(M5Canvas& c, const char* title, const Tile* tiles, int count, float progress = 1.0f,
+           int pressed = -1);
 // Tile index under (x, y), -2 for the Back tab, -1 for nothing.
 int  panelHit(const M5Canvas& c, int count, int x, int y);
 

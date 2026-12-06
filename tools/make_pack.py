@@ -20,21 +20,29 @@ import sys
 
 from PIL import Image
 
-STATES = ["idle", "happy", "hungry", "sleeping", "sick"]
-FRAME_MS = {"idle": 450, "happy": 450, "hungry": 450, "sleeping": 700, "sick": 450}
-FORMAT_VERSION = 1
+# Order matches packs::PetState. The first five are required; the rest
+# (pet-art v2) are optional and fall back to a core state on the device.
+STATES = ["idle", "happy", "hungry", "sleeping", "sick",
+          "eating", "playing", "bath", "laughing", "walk", "sad"]
+CORE = 5
+FRAME_MS = {"idle": 450, "happy": 450, "hungry": 450, "sleeping": 700, "sick": 450,
+            "eating": 180, "playing": 140, "bath": 260, "laughing": 160, "walk": 150, "sad": 600}
 
 
 def rgb565(r, g, b):
     return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
 
 
-def build(pet_id, meta, cell, counts, src_dir):
+def build(pet_id, meta, cell, counts, order, src_dir):
     if not pet_id.replace("_", "").isalnum() or not pet_id.islower() or len(pet_id) > 24:
         sys.exit(f"{pet_id}: id must be lowercase a-z, 0-9, _ (max 24)")
     sheet = Image.open(src_dir / meta["sheet"]).convert("RGBA")
     frames = []
-    for row, state in enumerate(STATES):
+    rows = order  # sheet rows, in the manifest's order
+    for state in STATES:
+        if counts.get(state, 0) == 0:
+            continue
+        row = rows.index(state)
         for col in range(counts[state]):
             box = (col * cell, row * cell, (col + 1) * cell, (row + 1) * cell)
             frames.append(sheet.crop(box))
@@ -63,11 +71,13 @@ def build(pet_id, meta, cell, counts, src_dir):
 
     name = meta.get("name", pet_id).encode("utf-8")[:31]
     out = bytearray(b"PXPK")
-    out += struct.pack("<BBBB", FORMAT_VERSION, cell, len(STATES), len(colours))
+    nstates = CORE if all(counts.get(s, 0) == 0 for s in STATES[CORE:]) else len(STATES)
+    version = 1 if nstates == CORE else 2
+    out += struct.pack("<BBBB", version, cell, nstates, len(colours))
     out += pet_id.encode().ljust(24, b"\0")
     out += name.ljust(32, b"\0")
-    out += bytes(counts[s] for s in STATES)
-    out += b"".join(struct.pack("<H", meta.get("frame_ms", {}).get(s, FRAME_MS[s])) for s in STATES)
+    out += bytes(counts.get(s, 0) for s in STATES[:nstates])
+    out += b"".join(struct.pack("<H", meta.get("frame_ms", {}).get(s, FRAME_MS[s])) for s in STATES[:nstates])
     out += b"".join(struct.pack("<H", c) for c in colours)
     out += pixels
     return bytes(out), len(colours)
@@ -80,10 +90,16 @@ def main():
     args = ap.parse_args()
     spec = json.loads(args.manifest.read_text())
     cell = int(spec["cell"])
-    counts = {s: int(spec["states"][s]) for s in STATES}
+    order = list(spec["states"].keys())
+    unknown = [s for s in order if s not in STATES]
+    if unknown:
+        sys.exit(f"unknown states: {unknown}")
+    counts = {s: int(spec["states"].get(s, 0)) for s in STATES}
+    if any(counts[s] == 0 for s in STATES[:CORE]):
+        sys.exit("idle, happy, hungry, sleeping and sick need frames")
     args.out.mkdir(parents=True, exist_ok=True)
     for pet_id, meta in spec["pets"].items():
-        data, ncol = build(pet_id, meta, cell, counts, args.manifest.parent)
+        data, ncol = build(pet_id, meta, cell, counts, order, args.manifest.parent)
         (args.out / f"{pet_id}.pxpk").write_bytes(data)
         print(f"{pet_id}.pxpk  {len(data) // 1024} KB  {ncol} colours")
 

@@ -1,0 +1,38 @@
+#pragma once
+// Bitmap art for the pixel UI: full-screen scene backgrounds (.pxsc files in
+// /fs/scenes, built by tools/make_scene.py) and small item icons.
+#include <M5Unified.h>
+
+namespace pixel_art {
+
+// ── Scenes ────────────────────────────────────────────────────────────────
+enum class Tint : uint8_t { Day, Evening, Night, LightsOff };
+
+void        scanScenes();                 // after storage::begin()
+uint8_t     sceneCount();                 // day scenes only (no *_night)
+const char* sceneId(uint8_t i);
+const char* sceneName(uint8_t i);
+
+// The child's chosen scene, or "" to follow the pet's home scene.
+const char* chosenScene();
+void        chooseScene(const char* id);
+const char* homeSceneFor(const char* petId);
+
+// Draws scene `id` with `tint` filling the canvas. Decodes into a PSRAM
+// cache only when the id or tint changes. Falls back to a plain sky.
+void drawScene(M5Canvas& c, const char* id, Tint tint);
+// Small preview (for the travel picker): every `step`th pixel.
+void drawSceneThumb(M5Canvas& c, const char* id, int x, int y, int step);
+
+// ── Items ─────────────────────────────────────────────────────────────────
+enum class Item : uint8_t {
+  Apple, Berries, Fish, Meat, Leaf, Bug,
+  Ball, PlushMouse, Teddy, Bone, Frisbee,
+  Poop, Soap, Sponge, Sparkle, Drop, Zzz, Heart, Star, Coin,
+  BowlEmpty, BowlFull,
+  Count
+};
+// Centred on (cx, cy). Icons are 16x16 at scale 1.
+void drawItem(M5Canvas& c, Item it, int cx, int cy, int scale = 2);
+
+}  // namespace pixel_art

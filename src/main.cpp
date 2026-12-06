@@ -30,7 +30,7 @@
 #include "ota.h"
 #include "packs.h"
 #if TARGET_PIXEL_UI
-#include "ui/pixel_home.h"
+#include "ui/pixel_app.h"
 #endif
 
 #if TARGET_HAS_LLM
@@ -4248,7 +4248,7 @@ static void detectTwoFingerGesture(uint32_t now) {
 
 #if TARGET_PIXEL_UI
 static bool g_portraitMode = false;   // display is in portrait for the home
-static void handleTouchHome(int tx, int ty, bool pressed, bool wasPressed, uint32_t now);
+static void handleTouchPixel(int tx, int ty, bool pressed, bool wasPressed, uint32_t now);
 #endif
 
 static void handleTouch(uint32_t now) {
@@ -4258,6 +4258,10 @@ static void handleTouch(uint32_t now) {
   bool wasPressed = t.wasPressed();
   bool pressed    = t.isPressed();
   if (wasPressed) g_pet.lastTouchMs = now;
+#if TARGET_PIXEL_UI
+  handleTouchPixel(tx, ty, pressed, wasPressed, now);
+  return;
+#endif
 
   // Bedtime sequence + travel transition both swallow all input — the
   // animation has to play out before anything else happens.
@@ -4352,9 +4356,6 @@ static void handleTouch(uint32_t now) {
   else if (g_pet.galleryMode)      handleTouchGalleryMode (tx, ty, pressed, wasPressed, now);
 #endif
   else if (g_settings.open)        handleTouchSettings    (tx, ty, pressed, wasPressed, now);
-#if TARGET_PIXEL_UI
-  else if (g_portraitMode)         handleTouchHome        (tx, ty, pressed, wasPressed, now);
-#endif
   else                             handleTouchPet         (tx, ty, pressed, wasPressed, now);
 }
 
@@ -4365,7 +4366,9 @@ static void updateCameraState(uint32_t now);   // forward decl (def. weiter unte
 #endif
 
 #if TARGET_PIXEL_UI
-// ─── Portrait pixel home (src/ui) ───────────────────────────────────────────
+// ─── Portrait pixel UI (src/ui) ─────────────────────────────────────────────
+// The whole UI is drawn by pixel_app in portrait; the landscape renderer and
+// its modal screens are not used on these targets.
 static M5Canvas g_portrait(&M5.Display);
 
 static void setPortrait(bool on) {
@@ -4374,33 +4377,17 @@ static void setPortrait(bool on) {
   M5.Display.setRotation(on ? TARGET_PORTRAIT_ROTATION : TARGET_DISPLAY_ROTATION);
 }
 
-static packs::PetState homePetState() {
-  const Needs& n = g_pet.persisted.needs;
-  Face f = g_pet.face;
-  if ((int32_t)(g_pet.flashUntilMs - millis()) > 0) f = g_pet.flashFace;
-  switch (f) {
-    case Face::Sleeping:
-    case Face::Sleepy:   return packs::PetState::Sleeping;
-    case Face::Happy: case Face::Excited: case Face::Love:
-    case Face::Laughing: case Face::Eating:
-                         return packs::PetState::Happy;
-    case Face::Sad:      return n.fullness < 30 ? packs::PetState::Hungry
-                                                : packs::PetState::Sick;
-    default: break;
-  }
-  if (isDirty() && n.happiness < 30) return packs::PetState::Sick;
-  if (n.fullness < 20) return packs::PetState::Hungry;
-  return packs::PetState::Idle;
-}
-
-static pixel_home::View homeView(uint32_t now) {
+static pixel_app::View pixelView(uint32_t now) {
   static char timeBuf[12];
-  pixel_home::View v{};
-  v.now       = now;
-  v.needs     = g_pet.persisted.needs;
-  v.phase     = currentPhase();
-  v.petState  = homePetState();
-  v.sleeping  = v.petState == packs::PetState::Sleeping;
+  pixel_app::View v{};
+  v.now      = now;
+  v.needs    = g_pet.persisted.needs;
+  v.phase    = currentPhase();
+  Face f = g_pet.face;
+  if ((int32_t)(g_pet.flashUntilMs - now) > 0) f = g_pet.flashFace;
+  v.sleeping = (f == Face::Sleeping || f == Face::Sleepy);
+  v.sick     = isDirty() && v.needs.happiness < 30;
+  v.bedtime  = g_pet.shutdownAnnouncedAtMs != 0;
   int hh = -1, mm = 0;
   m5::rtc_datetime_t dt;
   if (M5.Rtc.getDateTime(&dt) && dt.date.year >= 2024) {
@@ -4421,69 +4408,177 @@ static pixel_home::View homeView(uint32_t now) {
   v.charging  = M5.Power.isCharging();
   v.pileCount = g_pet.pileCount;
   v.pileX     = g_pet.pileX;
-  Scene sc = (Scene)(g_pet.persisted.selectedScene < kSceneCount
-                       ? g_pet.persisted.selectedScene : 0);
-  v.canGames  = sceneHasActivity(sc) && activityCooldownRemainingSec(sc) == 0 &&
-                activityHasEnoughEnergy(sc);
-  v.canTravel = travelCooldownRemainingSec() == 0 && travelHasEnoughEnergy();
   v.apples    = g_pet.persisted.apples;
   v.berries   = g_pet.persisted.berries;
   v.fish      = g_pet.persisted.fish;
-  v.hasFood   = v.apples + v.berries + v.fish > 0;
+  v.petId     = packs::activeId();
   v.petName   = packs::hasActivePet() ? packs::activeName() : "";
+  v.volume     = g_volume;
+  v.brightness = g_brightnessLevel;
+#if TARGET_HAS_WIFI
+  v.parentState = (uint8_t)parentServerGetState();
+  v.parentIp    = parentServerGetIp();
+  v.wifiState   = g_settings.wifiSetupOpen ? (uint8_t)wifiSetupGetState() : 0;
+#endif
+  v.apName   = TARGET_AP_NAME;
+  v.hostName = TARGET_MDNS_NAME;
   return v;
 }
 
-// Home is only shown when nothing else owns the screen. Short legacy
-// animations (toy play, media, friends playback) still use the old view.
-static bool homeEligible() {
-  return !g_pet.timerExpiring && g_pet.toyPlayStartMs == 0 &&
-         g_pet.mediaActive == Media::None && !g_pet.friendsPlaybackActive;
-}
-
-static void renderHome(uint32_t now) {
+static void renderPixel(uint32_t now) {
   setPortrait(true);
-  pixel_home::draw(g_portrait, homeView(now));
+  pixel_app::draw(g_portrait, pixelView(now));
   g_portrait.pushSprite(0, 0);
 }
 
-static void handleTouchPet(int tx, int ty, bool pressed, bool wasPressed, uint32_t now);
-static void tapLegacy(const Rect& r, uint32_t now) {
-  handleTouchPet(r.x + r.w / 2, r.y + r.h / 2, true, true, now);
+static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
+  using pixel_app::Cmd;
+  using pixel_app::Anim;
+  using pixel_art::Item;
+  const Needs& n = g_pet.persisted.needs;
+  const bool asleep = g_pet.face == Face::Sleeping || g_pet.face == Face::Sleepy;
+  switch (c.cmd) {
+    case Cmd::None: break;
+    case Cmd::Greet:
+      changeHappiness(+3, now);
+      playSound(Sound::Greet);
+      pixel_app::animate(Anim::Greet, now);
+      break;
+    case Cmd::Tickle:
+      if (asleep) { pixel_app::say("SHH... SLEEPING", now); break; }
+      changeHappiness(+5, now);
+      changeEnergy(+1, now);
+      rememberStroke(now);
+      playSound(Sound::Tickle);
+      flashFace(Face::Laughing, 1200, now);
+      pixel_app::animate(Anim::Tickle, now);
+      pixel_app::say("HEE HEE! THAT TICKLES", now);
+      break;
+    case Cmd::Wake:
+      g_pet.forceSleep = false;
+      g_motion.lastInteractionMs = now;
+      changeEnergy(+2, now);
+      playSound(Sound::Wake);
+      flashFace(Face::Happy, 1500, now);
+      pixel_app::animate(Anim::Wake, now);
+      pixel_app::say("GOOD MORNING!", now);
+      break;
+    case Cmd::Feed: {
+      if (asleep) { pixel_app::say("SHH... SLEEPING", now); break; }
+      const Item food = g_pet.persisted.apples ? Item::Apple
+                      : g_pet.persisted.berries ? Item::Berries : Item::Fish;
+      if (n.fullness >= 95) {
+        pixel_app::animate(Anim::Refuse, now);
+        pixel_app::say("I'M FULL!", now);
+      } else if (tryFeedFromInventory(now, petHeadX(), petHeadY())) {
+        pixel_app::animate(Anim::Feed, now, (int)food);
+        pixel_app::say("NOM NOM NOM... YUM!", now, 3000);
+      } else {
+        pixel_app::animate(Anim::Refuse, now);
+        pixel_app::say("NO FOOD. TRY GATHER!", now);
+      }
+      break;
+    }
+    case Cmd::Play: {
+      if (asleep) { pixel_app::say("SHH... SLEEPING", now); break; }
+      if (n.energy < 8) { pixel_app::animate(Anim::Refuse, now); pixel_app::say("TOO TIRED TO PLAY", now); break; }
+      static const Item toys[] = {Item::Ball, Item::Frisbee, Item::Bone, Item::PlushMouse};
+      changeHappiness(+10, now);
+      changeEnergy(-6, now);
+      playSound(Sound::Excited);
+      pixel_app::animate(Anim::Play, now, (int)toys[(now / 7) % 4]);
+      pixel_app::say("WHEEE!", now, 3400);
+      break;
+    }
+    case Cmd::Clean:
+      if (g_pet.pileCount == 0) { pixel_app::say("ALREADY CLEAN!", now); break; }
+      pixel_app::animate(Anim::Clean, now);
+      g_pet.pileCount = 0;
+      changeHappiness(+5, now);
+      playSound(Sound::RainShake);
+      pixel_app::say("SCRUB SCRUB... SPARKLY!", now, 3000);
+      break;
+    case Cmd::Sleep:
+      g_pet.forceSleep = true;
+      playSound(Sound::Yawn);
+      pixel_app::say("GOOD NIGHT!", now);
+      break;
+    case Cmd::Gather: {
+      if (asleep) { pixel_app::say("SHH... SLEEPING", now); break; }
+      if (n.energy < 5) { pixel_app::animate(Anim::Refuse, now); pixel_app::say("TOO TIRED TO GO OUT", now); break; }
+      const uint32_t r = (now * 2654435761u >> 9) % 10;
+      Item found;
+      const char* msg;
+      if (r < 6)      { g_pet.persisted.apples++;  found = Item::Apple;   msg = "FOUND AN APPLE!"; }
+      else if (r < 9) { g_pet.persisted.berries++; found = Item::Berries; msg = "FOUND BERRIES!"; }
+      else            { g_pet.persisted.fish++;    found = Item::Fish;    msg = "FOUND A FISH!"; }
+      changeEnergy(-4, now);
+      savePersisted(g_pet.persisted);
+      playSound(Sound::CollectFood);
+      pixel_app::animate(Anim::Gather, now, (int)found);
+      pixel_app::say(msg, now, 6500);
+      break;
+    }
+    case Cmd::GameStart:
+      break;
+    case Cmd::GameEnd:
+      if (c.arg < 0) break;
+      changeHappiness(c.arg * 2 > 30 ? 30 : c.arg * 2, now);
+      changeEnergy(-8, now);
+      playSound(c.arg >= 4 ? Sound::Excited : Sound::Pet);
+      pixel_app::animate(Anim::Greet, now);
+      pixel_app::say(c.arg >= 10 ? "WHAT A GAME!" : "THAT WAS FUN!", now);
+      break;
+    case Cmd::SetVolume:
+      g_volume = (uint8_t)c.arg;
+      M5.Speaker.setVolume(g_volume);
+      playSound(Sound::Pet);
+      syncSettingsToPersisted();
+      savePersisted(g_pet.persisted);
+      break;
+    case Cmd::SetBrightness:
+      setBrightnessLevel((uint8_t)c.arg);
+      syncSettingsToPersisted();
+      savePersisted(g_pet.persisted);
+      break;
+    case Cmd::ChoosePet:
+      if (const packs::PackInfo* inf = packs::info((uint8_t)c.arg)) {
+        if (packs::setActive(inf->id)) {
+          playSound(Sound::Greet);
+          pixel_app::animate(Anim::Greet, now);
+          pixel_app::say("HELLO, FRIEND!", now);
+        }
+      }
+      break;
+    case Cmd::ChooseScene: {
+      const char* id = pixel_art::sceneId((uint8_t)c.arg);
+      pixel_art::chooseScene(strcmp(id, pixel_art::homeSceneFor(packs::activeId())) == 0 ? "" : id);
+      changeEnergy(-2, now);
+      pixel_app::animate(Anim::Greet, now);
+      pixel_app::say("WE'RE HERE!", now);
+      break;
+    }
+#if TARGET_HAS_WIFI
+    case Cmd::ParentOn:  parentServerEnable();  break;
+    case Cmd::ParentOff: parentServerDisable(); break;
+    case Cmd::WifiStart:
+      wifiSetupBegin();
+      g_settings.wifiSetupOpen = true;
+      break;
+    case Cmd::WifiCancel:
+      wifiSetupCancel();
+      g_settings.wifiSetupOpen = false;
+      break;
+#else
+    default: break;
+#endif
+  }
 }
 
-static void handleTouchHome(int tx, int ty, bool pressed, bool wasPressed, uint32_t now) {
-  using pixel_home::Action;
-  pixel_home::View v = homeView(now);
-  Action a = pixel_home::touch(g_portrait, v, tx, ty, wasPressed, pressed);
-  switch (a) {
-    case Action::None: break;
-    case Action::PetTap:    tapLegacy(kBtnGreetRect, now);  break;
-    case Action::PetTickle: tapLegacy(kBtnTickleRect, now); pixel_home::say("HEE HEE!", now); break;
-    case Action::Feed:
-      if (tryFeedFromInventory(now, petHeadX(), petHeadY())) pixel_home::say("YUM! THANK YOU", now);
-      else pixel_home::say("NO FOOD. TRY GATHER", now);
-      break;
-    case Action::Gather:   tapLegacy(kForagingButtonRect, now); break;
-    case Action::Play:     tapLegacy(kToyButtonRect, now);      break;
-    case Action::Clean:
-      if (g_pet.pileCount > 0) tapLegacy(kCleaningButtonRect, now);
-      else pixel_home::say("ALREADY CLEAN!", now);
-      break;
-    case Action::Sleep:    tapLegacy(kBtnSleepRect, now); pixel_home::say("GOOD NIGHT", now); break;
-    case Action::Games:
-      if (v.canGames) tapLegacy(kActivityButtonRect, now);
-      else pixel_home::say("TOO TIRED TO PLAY", now);
-      break;
-    case Action::Travel:
-      if (v.canTravel) tapLegacy(kTravelButtonRect, now);
-      else pixel_home::say("NEED A REST FIRST", now);
-      break;
-    case Action::Sport:    tapLegacy(kSportButtonRect, now);  break;
-    case Action::Media:    tapLegacy(kMediaButtonRect, now);  break;
-    case Action::Timer:    tapLegacy(kClockTouchRect, now);   break;
-    case Action::Settings: tapLegacy(kGearButtonRect, now);   break;
-  }
+static void handleTouchPixel(int tx, int ty, bool pressed, bool wasPressed, uint32_t now) {
+  if (wasPressed) g_motion.lastInteractionMs = now;
+  pixel_app::Command c = pixel_app::touch(g_portrait, pixelView(now), tx, ty, wasPressed, pressed);
+  runPixelCommand(c, now);
 }
 #endif  // TARGET_PIXEL_UI
 
@@ -4504,6 +4599,10 @@ static void render(uint32_t now) {
   if (g_displayPowerMode == 2) return;
   if (now - g_lastDrawMs < 33) return;
   g_lastDrawMs = now;
+#if TARGET_PIXEL_UI
+  renderPixel(now);
+  return;
+#endif
 
   Scene currentScene = (Scene)(g_pet.persisted.selectedScene < kSceneCount
                                  ? g_pet.persisted.selectedScene : 0);
@@ -4832,9 +4931,6 @@ static void render(uint32_t now) {
     sv.pipMode              = (g_pet.persisted.pipMode != 0);
     drawSettingsScreen(g_canvas, sv);
   } else {
-#if TARGET_PIXEL_UI
-    if (homeEligible()) { renderHome(now); return; }
-#endif
     Face f = g_pet.face;
     if ((int32_t)(g_pet.flashUntilMs - now) > 0) f = g_pet.flashFace;
     // Snuggle override — once warmed up the pet has its eyes shut. After
@@ -5769,6 +5865,7 @@ void setup() {
   if (!packs::hasActivePet() && packs::count() > 0) {
     packs::setActive(packs::info(0)->id);
   }
+  pixel_art::scanScenes();
 #endif
 
   if (!loadPersisted(g_pet.persisted)) {

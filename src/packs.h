@@ -6,9 +6,10 @@
 // still drawn by face.cpp; when a pack pet is active, the renderer draws its
 // sprite frames instead of the procedural head (see face.cpp).
 //
-// .pxpk v1 (little-endian), produced by tools/make_pack.py:
+// .pxpk v1/v2 (little-endian), produced by tools/make_pack.py:
 //   char     magic[4]    "PXPK"
-//   uint8_t  version     1
+//   uint8_t  version     1 (5 states) or 2 (up to kPackStateCount states;
+//                        the first 5 must have frames, the rest may be 0)
 //   uint8_t  cell        frame edge in pixels (64)
 //   uint8_t  stateCount  kPackStateCount
 //   uint8_t  paletteLen  colours 1..paletteLen (index 0 = transparent)
@@ -24,8 +25,12 @@
 
 namespace packs {
 
-enum class PetState : uint8_t { Idle = 0, Happy, Hungry, Sleeping, Sick };
-constexpr uint8_t kPackStateCount = 5;
+enum class PetState : uint8_t {
+  Idle = 0, Happy, Hungry, Sleeping, Sick,          // v1, always present
+  Eating, Playing, Bath, Laughing, Walk, Sad,       // v2, optional
+};
+constexpr uint8_t kPackStateCount = 11;
+constexpr uint8_t kPackCoreStates = 5;
 constexpr uint8_t kMaxPacks       = 32;
 
 struct PackInfo {
@@ -47,7 +52,13 @@ const char* activeName();
 
 // Draws the active pet's current frame for `state`, centred on (cx, cy),
 // at `scale`x. Animates from now_ms using the pack's frame timing.
-void drawActive(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, int scale = 3);
+// A missing optional state falls back to a core one (Eating → Happy, …).
+// `flipX` mirrors the sprite (Walk faces right; flip it to walk left).
+void drawActive(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, int scale = 3,
+                bool flipX = false);
+bool hasState(PetState state);   // the active pack has its own frames for it
+// First idle frame of installed pack `i` (for pickers). Cached after first use.
+void drawPreview(M5Canvas& c, uint8_t i, int cx, int cy, int scale = 1);
 
 // Validates a complete .pxpk image and writes it to /fs/packs/<id>.pxpk.
 // Used by the parent page upload. Returns false with a reason in lastError().

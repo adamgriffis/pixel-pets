@@ -11,7 +11,7 @@ namespace packs {
 
 namespace {
 
-constexpr uint8_t kFormatVersion = 1;
+constexpr uint8_t kFormatVersionMin = 1, kFormatVersionMax = 2;
 constexpr size_t  kHeaderFixed   = 4 + 4 + 24 + 32;   // magic..name
 constexpr size_t  kMaxPackBytes  = 512 * 1024;
 
@@ -67,21 +67,24 @@ bool readHeader(FILE* f, long fileSize, Header& h) {
   uint8_t fixed[kHeaderFixed];
   if (fread(fixed, 1, sizeof fixed, f) != sizeof fixed) { setError("file too short"); return false; }
   if (memcmp(fixed, "PXPK", 4) != 0) { setError("not a .pxpk file"); return false; }
-  if (fixed[4] != kFormatVersion) { setError("unsupported pack version"); return false; }
+  if (fixed[4] < kFormatVersionMin || fixed[4] > kFormatVersionMax) { setError("unsupported pack version"); return false; }
   h.cell = fixed[5]; h.stateCount = fixed[6]; h.paletteLen = fixed[7];
   if (h.cell < 8 || h.cell > 96) { setError("bad cell size"); return false; }
-  if (h.stateCount != kPackStateCount) { setError("wrong state count"); return false; }
+  if (h.stateCount < kPackCoreStates || h.stateCount > kPackStateCount ||
+      (fixed[4] == 1 && h.stateCount != kPackCoreStates)) { setError("wrong state count"); return false; }
   if (h.paletteLen == 0) { setError("empty palette"); return false; }
   memcpy(h.id, fixed + 8, 24);   h.id[24] = 0;
   memcpy(h.name, fixed + 32, 32); h.name[32] = 0;
   if (!validId(h.id)) { setError("bad pack id"); return false; }
-  if (fread(h.frames, 1, kPackStateCount, f) != kPackStateCount) { setError("truncated"); return false; }
+  memset(h.frames, 0, sizeof h.frames);
+  memset(h.frameMs, 0, sizeof h.frameMs);
+  if (fread(h.frames, 1, h.stateCount, f) != h.stateCount) { setError("truncated"); return false; }
   uint8_t ms[kPackStateCount * 2];
-  if (fread(ms, 1, sizeof ms, f) != sizeof ms) { setError("truncated"); return false; }
+  if (fread(ms, 1, 2u * h.stateCount, f) != 2u * h.stateCount) { setError("truncated"); return false; }
   h.totalFrames = 0;
-  for (uint8_t s = 0; s < kPackStateCount; ++s) {
+  for (uint8_t s = 0; s < h.stateCount; ++s) {
     h.frameMs[s] = (uint16_t)(ms[2 * s] | (ms[2 * s + 1] << 8));
-    if (h.frames[s] == 0 || h.frames[s] > 8) { setError("bad frame count"); return false; }
+    if ((s < kPackCoreStates && h.frames[s] == 0) || h.frames[s] > 8) { setError("bad frame count"); return false; }
     if (h.frameMs[s] < 50) h.frameMs[s] = 50;
     h.totalFrames += h.frames[s];
   }
@@ -197,12 +200,8 @@ void begin() {
   }
 }
 
-void drawActive(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, int scale) {
-  if (!g_pet.ok) return;
-  uint8_t s = (uint8_t)state < kPackStateCount ? (uint8_t)state : 0;
-  uint8_t fi = (uint8_t)((now_ms / g_pet.frameMs[s]) % g_pet.frames[s]);
-  const int cell = g_pet.cell;
-  const uint8_t* px = g_pet.pixels + (size_t)(g_pet.firstFrame[s] + fi) * cell * cell;
+static void drawFrame(M5Canvas& c, const uint8_t* px, const uint16_t* pal, int cell,
+                      int cx, int cy, int scale, bool flipX) {
   const int x0 = cx - cell * scale / 2;
   const int y0 = cy - cell * scale / 2;
   // One fillRect per horizontal run of equal colour: a few hundred calls
@@ -214,10 +213,72 @@ void drawActive(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, in
       uint8_t idx = row[x];
       int run = 1;
       while (x + run < cell && row[x + run] == idx) ++run;
-      if (idx) c.fillRect(x0 + x * scale, y0 + y * scale, run * scale, scale, g_pet.palette[idx]);
+      if (idx) {
+        const int dx = flipX ? cell - x - run : x;
+        c.fillRect(x0 + dx * scale, y0 + y * scale, run * scale, scale, pal[idx]);
+      }
       x += run;
     }
   }
+}
+
+namespace {
+struct Preview { char id[25]; uint8_t cell; uint16_t pal[256]; uint8_t* px; };
+Preview g_prev[kMaxPacks] = {};
+}
+
+void drawPreview(M5Canvas& c, uint8_t i, int cx, int cy, int scale) {
+  if (i >= g_count) return;
+  Preview& p = g_prev[i];
+  if (!p.px || strcmp(p.id, g_list[i].id) != 0) {
+    free(p.px);
+    p = Preview{};
+    String path = packPath(g_list[i].id);
+    long size = fileSizeOf(path.c_str());
+    FILE* f = size > 0 ? fopen(path.c_str(), "rb") : nullptr;
+    if (!f) return;
+    Header h;
+    bool ok = readHeader(f, size, h);
+    uint8_t raw[512];
+    if (ok) ok = fread(raw, 1, 2u * h.paletteLen, f) == 2u * h.paletteLen;
+    if (ok) {
+      for (uint16_t k = 0; k < h.paletteLen; ++k) p.pal[k + 1] = (uint16_t)(raw[2 * k] | (raw[2 * k + 1] << 8));
+      p.px = (uint8_t*)malloc((size_t)h.cell * h.cell);
+      ok = p.px && fread(p.px, 1, (size_t)h.cell * h.cell, f) == (size_t)h.cell * h.cell;
+    }
+    fclose(f);
+    if (!ok) { free(p.px); p.px = nullptr; return; }
+    p.cell = h.cell;
+    strcpy(p.id, g_list[i].id);
+  }
+  drawFrame(c, p.px, p.pal, p.cell, cx, cy, scale, false);
+}
+
+bool hasState(PetState state) {
+  return g_pet.ok && (uint8_t)state < kPackStateCount && g_pet.frames[(uint8_t)state] > 0;
+}
+
+static PetState fallback(PetState s) {
+  switch (s) {
+    case PetState::Eating:
+    case PetState::Playing:
+    case PetState::Laughing: return PetState::Happy;
+    case PetState::Bath:
+    case PetState::Walk:     return PetState::Idle;
+    case PetState::Sad:      return PetState::Hungry;
+    default:                 return PetState::Idle;
+  }
+}
+
+void drawActive(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, int scale,
+                bool flipX) {
+  if (!g_pet.ok) return;
+  if (!hasState(state)) state = fallback(state);
+  uint8_t s = (uint8_t)state < kPackStateCount ? (uint8_t)state : 0;
+  uint8_t fi = (uint8_t)((now_ms / g_pet.frameMs[s]) % g_pet.frames[s]);
+  const int cell = g_pet.cell;
+  const uint8_t* px = g_pet.pixels + (size_t)(g_pet.firstFrame[s] + fi) * cell * cell;
+  drawFrame(c, px, g_pet.palette, cell, cx, cy, scale, flipX);
 }
 
 bool installFromFile(const char* tmpPath) {

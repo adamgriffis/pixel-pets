@@ -1,0 +1,651 @@
+#include "pixel_internal.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+namespace pixel_app {
+using namespace pixel_ui;
+using pixel_art::Item;
+using packs::PetState;
+
+namespace {
+
+constexpr int kW = 240, kH = 320;
+constexpr int kNavH = 44;
+constexpr int kStripY = kH - kNavH - kStripH;   // 263
+constexpr int kFeet = 252;                      // pet's feet on the floor
+constexpr int kPetScale = 2;
+
+// ── Router + pixel-wipe transition ────────────────────────────────────────
+Screen   g_screen = Screen::Home;
+Screen   g_wipeTo = Screen::Home;
+uint32_t g_wipeStart = 0;
+bool     g_wiping = false;
+constexpr uint32_t kWipeMs = 420;
+
+// ── Home state ────────────────────────────────────────────────────────────
+enum class Open : uint8_t { None, Menu, Care, Info };
+Open     g_open = Open::None;
+uint32_t g_openMs = 0;
+Open     g_closing = Open::None;
+uint32_t g_closeMs = 0;
+int      g_closingPressed = -1;
+Nav      g_navDown = Nav::None;
+uint32_t g_navDownMs = 0;
+
+char     g_say[40] = "";
+uint32_t g_sayUntil = 0;
+
+int      g_lastHapp = -1;
+int      g_burst = 0;
+uint32_t g_burstUntil = 0;
+uint32_t g_happyUntil = 0;
+
+Anim     g_anim = Anim::None;
+uint32_t g_animStart = 0;
+int      g_animItem = 0;
+
+float    g_petX = kW / 2, g_targetX = kW / 2;
+uint32_t g_nextWanderMs = 4000, g_lastFrameMs = 0;
+bool     g_facingLeft = false;
+
+int16_t  g_cleanPiles[8];
+uint8_t  g_cleanPileCount = 0;
+int16_t  g_lastPiles[8];
+uint8_t  g_lastPileCount = 0;
+
+uint32_t g_nextZzzMs = 0, g_nextBubbleMs = 0;
+
+// ── Particles ─────────────────────────────────────────────────────────────
+struct Particle {
+  uint32_t born = 0, life = 0;
+  float x, y, vx, vy, g;
+  Item it;
+  uint8_t scale;
+};
+Particle g_parts[40];
+
+uint32_t animLength(Anim a) {
+  switch (a) {
+    case Anim::Feed:   return 2700;
+    case Anim::Play:   return 3400;
+    case Anim::Clean:  return 3000;
+    case Anim::Tickle: return 1500;
+    case Anim::Greet:  return 900;
+    case Anim::Gather: return 4400;
+    case Anim::Wake:   return 1400;
+    case Anim::Refuse: return 700;
+    default:           return 0;
+  }
+}
+
+float easeOut(float t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 1 - (1 - t) * (1 - t); }
+float clamp01(float t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
+
+int heartsFilled(const Needs& n) {
+  const int avg = (n.happiness + n.energy + n.fullness) / 3;
+  return (avg * 16 + 50) / 100;
+}
+
+const char* stripText(const View& v) {
+  if (v.bedtime)                              return "BEDTIME. SEE YOU TOMORROW!";
+  if (g_anim == Anim::Gather && v.now - g_animStart < 3800) return "LOOKING FOR FOOD...";
+  if ((int32_t)(g_sayUntil - v.now) > 0 && g_say[0]) return g_say;
+  if (v.sleeping)                             return "SHH... ZZZ";
+  if (v.sick)                                 return "I DON'T FEEL GOOD";
+  if (v.needs.fullness < 30)                  return "I'M HUNGRY";
+  if (v.pileCount > 0)                        return "IT'S STINKY IN HERE";
+  if (v.needs.energy < 25)                    return "I'M SLEEPY";
+  if (v.needs.happiness < 30)                 return "PLAY WITH ME!";
+  if (v.needs.happiness > 80)                 return "I LOVE YOU!";
+  return v.petName && v.petName[0] ? "HI THERE!" : "HI THERE!";
+}
+
+PetState idleState(const View& v) {
+  if (v.sleeping || v.bedtime)       return PetState::Sleeping;
+  if (v.sick)                        return PetState::Sick;
+  if ((int32_t)(g_happyUntil - v.now) > 0) return PetState::Happy;
+  if (v.needs.fullness < 25)         return PetState::Hungry;
+  if (v.needs.happiness < 25 || v.needs.energy < 15) return PetState::Sad;
+  return PetState::Idle;
+}
+
+// ── Tiles ─────────────────────────────────────────────────────────────────
+constexpr int kCareCount = 6;
+constexpr int kMenuCount = 4;
+
+void careTiles(const View& v, Tile* t) {
+  const bool food = v.apples + v.berries + v.fish > 0;
+  t[0] = {Icon::Feed,  "FEED",  food && !v.sleeping};
+  t[1] = {Icon::Play,  "PLAY",  !v.sleeping && v.needs.energy >= 8};
+  t[2] = {Icon::Clean, "CLEAN", v.pileCount > 0};
+  t[3] = v.sleeping ? Tile{Icon::Sleep, "WAKE", true} : Tile{Icon::Sleep, "SLEEP", true};
+  t[4] = {Icon::Basket, "GATHER", !v.sleeping && v.needs.energy >= 5};
+  t[5] = {Icon::Heart, "TICKLE", !v.sleeping};
+}
+Cmd careCmd(const View& v, int i) {
+  static const Cmd k[kCareCount] = {Cmd::Feed, Cmd::Play, Cmd::Clean, Cmd::Sleep, Cmd::Gather, Cmd::Tickle};
+  if (i == 3 && v.sleeping) return Cmd::Wake;
+  return k[i];
+}
+void menuTiles(const View& v, Tile* t) {
+  t[0] = {Icon::Games,    "GAMES",  !v.sleeping && v.needs.energy >= 10};
+  t[1] = {Icon::Travel,   "TRAVEL", !v.sleeping};
+  t[2] = {Icon::Friends,  "PETS",   true};
+  t[3] = {Icon::Settings, "SETUP",  true};
+}
+
+float openProgress(uint32_t now) { return easeOut((now - g_openMs) / 180.0f); }
+
+// ── Drawing pieces ────────────────────────────────────────────────────────
+void drawPiles(M5Canvas& c, const int16_t* xs, uint8_t n, uint32_t now, bool stink) {
+  for (int i = 0; i < n && xs; ++i) {
+    const int px = 16 + (xs[i] * (kW - 32)) / 320;
+    const int py = kFeet - 4 + (i % 2) * 5;
+    pixel_art::drawItem(c, Item::Poop, px, py, 1);
+    if (stink) {
+      const int ph = (int)((now / 180 + i * 3) % 6);
+      const uint16_t col = lgfx::color565(150, 170, 90);
+      c.drawPixel(px - 3 + (ph & 1), py - 9 - ph, col);
+      c.drawPixel(px + 3 - (ph & 1), py - 12 - ph, col);
+    }
+  }
+}
+
+void thoughtBubble(M5Canvas& c, int x, int y, Item it) {
+  c.fillRoundRect(x - 15, y - 15, 30, 26, 6, kWhite);
+  c.drawRoundRect(x - 15, y - 15, 30, 26, 6, kInk);
+  c.fillCircle(x - 12, y + 15, 3, kWhite);
+  c.drawCircle(x - 12, y + 15, 3, kInk);
+  c.fillCircle(x - 17, y + 21, 2, kWhite);
+  c.drawCircle(x - 17, y + 21, 2, kInk);
+  pixel_art::drawItem(c, it, x, y - 2, 2);
+}
+
+void drawLightsOffMoon(M5Canvas& c, uint32_t now) {
+  // A few twinkles over the tinted scene.
+  static const uint8_t stars[][2] = {{20,50},{60,34},{104,62},{150,40},{196,70},{222,30},{40,96},{178,104}};
+  for (auto& s : stars)
+    if (((now / 500) + s[0]) % 5) c.fillRect(s[0], s[1], 2, 2, kCream);
+}
+
+// ── Home ──────────────────────────────────────────────────────────────────
+void updateWander(const View& v, uint32_t now) {
+  float dt = g_lastFrameMs ? (now - g_lastFrameMs) / 1000.0f : 0;
+  if (dt > 0.2f) dt = 0.2f;
+  g_lastFrameMs = now;
+  const bool frozen = v.sleeping || v.bedtime || g_anim != Anim::None || g_open != Open::None;
+  if (!frozen && (int32_t)(now - g_nextWanderMs) >= 0) {
+    g_targetX = 64 + (float)((now * 2654435761u >> 7) % 113);
+    g_nextWanderMs = now + 3500 + (now * 40503u >> 5) % 5000;
+  }
+  if (frozen && g_anim == Anim::None) g_targetX = g_petX;
+  const float d = g_targetX - g_petX;
+  if (fabsf(d) > 1.0f) {
+    const float step = 34.0f * dt;
+    g_petX += d > 0 ? fminf(step, d) : fmaxf(-step, d);
+    g_facingLeft = d < 0;
+  }
+}
+
+void drawHomePet(M5Canvas& c, const View& v, uint32_t now) {
+  const uint32_t t = now - g_animStart;
+  int x = (int)g_petX, feet = kFeet;
+  PetState st = idleState(v);
+  bool flip = false;
+  bool walking = fabsf(g_targetX - g_petX) > 1.0f && g_anim == Anim::None;
+
+  switch (g_anim) {
+    case Anim::Feed: {
+      const float in = easeOut(t / 350.0f), out = clamp01((t - 2400) / 300.0f);
+      const int bx = (int)(kW + 24 - (kW + 24 - (x + 50)) * in + out * 120);
+      st = (t > 350 && t < 2300) ? PetState::Eating : PetState::Happy;
+      if (st == PetState::Eating && !packs::hasState(PetState::Eating)) feet += (t / 180) % 2 ? 2 : 0;
+      drawPetAt(c, x, feet, st, now, kPetScale, flip);
+      const bool full = t < 2100;
+      pixel_art::drawItem(c, full ? Item::BowlFull : Item::BowlEmpty, bx, kFeet - 10, 2);
+      if (t < 1500) pixel_art::drawItem(c, (Item)g_animItem, bx, kFeet - 24 + (t < 350 ? 0 : (int)((t / 180) % 2)), 1);
+      return;
+    }
+    case Anim::Play: {
+      const float ph = t / 560.0f;
+      const int ballX = kW / 2 + (int)(78 * sinf(ph * 3.14159f));
+      const int bounce = (int)(fabsf(sinf(t / 280.0f * 3.14159f)) * 70);
+      const float follow = clamp01(t / 400.0f);
+      x = (int)(g_petX + (ballX - g_petX) * 0.55f * follow);
+      const int jump = (int)(fabsf(sinf(t / 280.0f * 3.14159f + 1.2f)) * 16);
+      st = t < 3000 ? PetState::Playing : PetState::Happy;
+      flip = cosf(ph * 3.14159f) < 0;
+      drawPetAt(c, x, feet - (t < 3000 ? jump : 0), st, now, kPetScale, flip);
+      if (t < 3000) pixel_art::drawItem(c, (Item)g_animItem, ballX, kFeet - 10 - bounce, 2);
+      return;
+    }
+    case Anim::Clean: {
+      st = t < 2500 ? PetState::Bath : PetState::Happy;
+      drawPetAt(c, x, feet, st, now, kPetScale);
+      if (t < 2500) {
+        const float a = t / 160.0f;
+        pixel_art::drawItem(c, Item::Sponge, x + (int)(cosf(a) * 34), kFeet - 64 + (int)(sinf(a * 1.3f) * 34), 2);
+      }
+      return;
+    }
+    case Anim::Tickle: {
+      st = PetState::Laughing;
+      const int wob = (int)(sinf(t / 60.0f) * 3);
+      drawPetAt(c, x + wob, feet - (int)(fabsf(sinf(t / 120.0f)) * 6), st, now, kPetScale);
+      return;
+    }
+    case Anim::Greet: {
+      const int hop = (int)(sinf(clamp01(t / 500.0f) * 3.14159f) * 18);
+      drawPetAt(c, x, feet - hop, PetState::Happy, now, kPetScale);
+      return;
+    }
+    case Anim::Wake: {
+      const int hop = t > 500 ? (int)(sinf(clamp01((t - 500) / 500.0f) * 3.14159f) * 14) : 0;
+      drawPetAt(c, x, feet - hop, t < 500 ? PetState::Sleeping : PetState::Happy, now, kPetScale);
+      return;
+    }
+    case Anim::Refuse: {
+      const int shake = (int)(sinf(t / 45.0f) * 4);
+      drawPetAt(c, x + shake, feet, PetState::Sad, now, kPetScale);
+      return;
+    }
+    case Anim::Gather: {
+      if (t < 1500) {
+        x = (int)(g_petX + (kW + 70 - g_petX) * (t / 1500.0f));
+        drawPetAt(c, x, feet, PetState::Walk, now, kPetScale, false);
+      } else if (t < 2300) {
+        // Off-screen: rustling bushes on the right edge.
+        if ((t / 150) % 2) pixel_art::drawItem(c, Item::Leaf, kW - 10, kFeet - 30 - (int)((t / 75) % 6), 1);
+      } else if (t < 3800) {
+        const float p = (t - 2300) / 1500.0f;
+        x = (int)(kW + 70 - (kW + 70 - kW / 2) * p);
+        drawPetAt(c, x, feet, PetState::Walk, now, kPetScale, true);
+        pixel_art::drawItem(c, (Item)g_animItem, x, kFeet - 140 - (int)((t / 150) % 2) * 2, 2);
+      } else {
+        x = kW / 2;
+        drawPetAt(c, x, feet, PetState::Happy, now, kPetScale);
+        const int lift = (int)(easeOut((t - 3800) / 300.0f) * 20);
+        pixel_art::drawItem(c, (Item)g_animItem, x, kFeet - 140 - lift, 2);
+      }
+      return;
+    }
+    default: break;
+  }
+
+  if (walking) {
+    st = packs::hasState(PetState::Walk) ? PetState::Walk : st;
+    flip = g_facingLeft;
+    if (st != PetState::Walk) feet -= (now / 150) % 2;
+  }
+  drawPetAt(c, x, feet, st, now, kPetScale, flip);
+
+  // Hungry: a thought bubble every few seconds.
+  if (!v.sleeping && v.needs.fullness < 30 && (now % 6000) < 2200) {
+    thoughtBubble(c, x + 52, kFeet - 140, Item::Apple);
+  }
+}
+
+// Side effects tied to animation time (particles), run once per frame.
+void animEffects(const View& v, uint32_t now) {
+  static uint32_t lastT = 0;
+  const uint32_t t = now - g_animStart;
+  auto crossed = [&](uint32_t mark) { return lastT < mark && t >= mark; };
+  const int x = (int)g_petX;
+  switch (g_anim) {
+    case Anim::Feed:
+      for (uint32_t m : {900u, 1500u, 2100u})
+        if (crossed(m)) for (int i = 0; i < 4; ++i)
+          spawn(Item::Drop, x + 40, kFeet - 26, (i - 1.5f) * 25, -40 - i * 10, now, 500, 1, 160);
+      if (crossed(2300)) burst(Item::Heart, x, kFeet - 110, 5, now);
+      break;
+    case Anim::Play:
+      if (crossed(3000)) { burst(Item::Heart, x, kFeet - 110, 6, now); burst(Item::Star, x, kFeet - 80, 3, now); }
+      break;
+    case Anim::Clean:
+      if (t < 2500 && (t / 110) != (lastT / 110))
+        spawn(Item::Soap, x - 40 + (int)((now * 7919u) % 80), kFeet - 30 - (int)((now * 104729u) % 70),
+              ((int)(now % 7) - 3) * 4.0f, -35, now, 1100, 1);
+      if (crossed(1500)) {
+        for (int i = 0; i < g_cleanPileCount; ++i)
+          burst(Item::Sparkle, 16 + (g_cleanPiles[i] * (kW - 32)) / 320, kFeet - 8, 3, now);
+      }
+      if (crossed(2500)) burst(Item::Sparkle, x, kFeet - 64, 6, now);
+      break;
+    case Anim::Tickle:
+      if ((t / 200) != (lastT / 200)) spawn(Item::Heart, x - 30 + (int)((now * 7919u) % 60), kFeet - 120, 0, -50, now, 800);
+      break;
+    case Anim::Greet:
+      if (crossed(250)) spawn(Item::Heart, x, kFeet - 130, 0, -40, now, 900);
+      break;
+    case Anim::Wake:
+      if (crossed(500)) burst(Item::Sparkle, x, kFeet - 90, 5, now);
+      break;
+    case Anim::Gather:
+      if (crossed(3800)) burst(Item::Sparkle, kW / 2, kFeet - 150, 6, now);
+      break;
+    default: break;
+  }
+  lastT = t;
+  if (g_anim != Anim::None && t >= animLength(g_anim)) {
+    if (g_anim == Anim::Gather) { g_petX = g_targetX = kW / 2; }
+    if (g_anim == Anim::Play)   { g_targetX = g_petX; }
+    g_anim = Anim::None;
+    lastT = 0;
+  }
+}
+
+void drawHome(M5Canvas& c, const View& v) {
+  const uint32_t now = v.now;
+  updateWander(v, now);
+
+  if (g_lastHapp >= 0 && v.needs.happiness > g_lastHapp) {
+    g_burst = ((int32_t)(g_burstUntil - now) > 0 ? g_burst : 0) + (v.needs.happiness - g_lastHapp);
+    g_burstUntil = now + 1800;
+    g_happyUntil = now + 1500;
+  }
+  g_lastHapp = v.needs.happiness;
+
+  pixel_art::drawScene(c, sceneFor(v), tintFor(v));
+  if (tintFor(v) == pixel_art::Tint::LightsOff || tintFor(v) == pixel_art::Tint::Night) drawLightsOffMoon(c, now);
+
+  if (g_anim == Anim::Clean && now - g_animStart < 1500) {
+    drawPiles(c, g_cleanPiles, g_cleanPileCount, now, false);
+  } else {
+    drawPiles(c, v.pileX, v.pileCount, now, true);
+  }
+  g_lastPileCount = v.pileCount < 8 ? v.pileCount : 8;
+  if (v.pileX) memcpy(g_lastPiles, v.pileX, g_lastPileCount * sizeof(int16_t));
+
+  animEffects(v, now);
+  drawHomePet(c, v, now);
+
+  if ((v.sleeping || v.bedtime) && g_anim == Anim::None && (int32_t)(now - g_nextZzzMs) >= 0) {
+    spawn(Item::Zzz, (int)g_petX + 30, kFeet - 110, 14, -22, now, 1800, 1);
+    g_nextZzzMs = now + 900;
+  }
+  drawParticles(c, now);
+
+  statusBar(c, v.timeText, v.battery, v.charging);
+  heartMeter(c, 6, kStatusH + 3, heartsFilled(v.needs));
+  if ((int32_t)(g_burstUntil - now) > 0) {
+    char b[8];
+    snprintf(b, sizeof b, "+%d", g_burst);
+    const int rise = (int)((1800 - (g_burstUntil - now)) / 300);
+    bubble(c, 8, kStatusH + kMeterH + 12 - (rise > 3 ? 3 : rise), b, true);
+  }
+
+  messageStrip(c, kStripY, stripText(v));
+
+  Tile t[6];
+  const Open shown = g_open != Open::None ? g_open : g_closing;
+  float prog = g_open != Open::None ? openProgress(now) : 1.0f - easeOut((now - g_closeMs) / 160.0f);
+  if (g_open == Open::None && g_closing != Open::None && now - g_closeMs >= 160) g_closing = Open::None;
+  const int pressed = g_open == Open::None ? g_closingPressed : -1;
+  if (shown == Open::Care) {
+    careTiles(v, t);
+    panel(c, "CARE", t, kCareCount, prog, pressed);
+  } else if (shown == Open::Menu) {
+    menuTiles(v, t);
+    panel(c, "MENU", t, kMenuCount, prog, pressed);
+  } else if (shown == Open::Info) {
+    const int h = 100;
+    const int y = kH - kNavH - (int)(h * prog);
+    c.setClipRect(0, 0, kW, kH - kNavH);
+    c.fillRect(0, y, kW, h, kBar);
+    c.drawFastHLine(0, y, kW, kInk);
+    setFont(c, true);
+    c.setTextDatum(top_left);
+    c.setTextColor(kInk);
+    char title[40];
+    snprintf(title, sizeof title, "%s", v.petName && v.petName[0] ? v.petName : "MY PET");
+    for (char* p = title; *p; ++p) if (*p >= 'a' && *p <= 'z') *p -= 32;
+    c.drawString(title, 6, y + 5);
+    icon(c, Icon::Back, kW - 16, y + 4, kInk);
+    struct { const char* l; int v; uint16_t col; } bars[3] = {
+      {"HAPPY", v.needs.happiness, kHeart}, {"ENERGY", v.needs.energy, kBattery},
+      {"FULL", v.needs.fullness, lgfx::color565(255, 190, 60)}};
+    setFont(c);
+    for (int i = 0; i < 3; ++i) {
+      const int by = y + 22 + i * 14;
+      c.drawString(bars[i].l, 8, by + 1);
+      const int bx = 70, bw = kW - bx - 12;
+      c.fillRect(bx, by, bw, 9, kTrack);
+      // Bars fill up as the sheet slides in.
+      c.fillRect(bx + 1, by + 1, (int)((bw - 2) * bars[i].v / 100 * prog), 7, bars[i].col);
+    }
+    const int iy = y + 70;
+    pixel_art::drawItem(c, Item::Apple, 16, iy + 8, 1);
+    pixel_art::drawItem(c, Item::Berries, 76, iy + 8, 1);
+    pixel_art::drawItem(c, Item::Fish, 136, iy + 8, 1);
+    char n[8];
+    snprintf(n, sizeof n, "X%u", (unsigned)v.apples);  c.drawString(n, 26, iy + 5);
+    snprintf(n, sizeof n, "X%u", (unsigned)v.berries); c.drawString(n, 86, iy + 5);
+    snprintf(n, sizeof n, "X%u", (unsigned)v.fish);    c.drawString(n, 146, iy + 5);
+    c.clearClipRect();
+  }
+
+  Nav lit = (now - g_navDownMs < 150) ? g_navDown : Nav::None;
+  if (lit == Nav::None) {
+    lit = g_open == Open::Menu ? Nav::Menu : g_open == Open::Care ? Nav::Care
+        : g_open == Open::Info ? Nav::Info : Nav::None;
+  }
+  navBar(c, lit);
+}
+
+void closePanel(uint32_t now, int pressed) {
+  g_closing = g_open;
+  g_closingPressed = pressed;
+  g_open = Open::None;
+  g_closeMs = now;
+}
+
+Command touchHome(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
+  Command out;
+  if (!wasPressed || v.bedtime) return out;
+  const uint32_t now = v.now;
+
+  const Nav n = navHit(c, x, y);
+  if (n != Nav::None) {
+    g_navDown = n;
+    g_navDownMs = now;
+    const Open want = n == Nav::Menu ? Open::Menu : n == Nav::Care ? Open::Care : Open::Info;
+    if (g_open == want) closePanel(now, -1);
+    else { g_open = want; g_openMs = now; g_closing = Open::None; }
+    return out;
+  }
+
+  if (g_open == Open::Care || g_open == Open::Menu) {
+    const int count = g_open == Open::Care ? kCareCount : kMenuCount;
+    const int hit = panelHit(c, count, x, y);
+    if (hit == -2) { closePanel(now, -1); return out; }
+    if (hit >= 0) {
+      Tile t[6];
+      if (g_open == Open::Care) careTiles(v, t); else menuTiles(v, t);
+      const bool care = g_open == Open::Care;
+      closePanel(now, hit);
+      if (care) {
+        out.cmd = careCmd(v, hit);
+      } else if (!t[hit].enabled) {
+        say(v.sleeping ? "SHH... SLEEPING" : "TOO TIRED. LET ME REST", now);
+        animate(Anim::Refuse, now);
+      } else {
+        switch (hit) {
+          case 0: out.cmd = Cmd::GameStart; gameReset(now); goTo(Screen::Game, now); break;
+          case 1: goTo(Screen::Travel, now); break;
+          case 2: goTo(Screen::Pets, now); break;
+          case 3: goTo(Screen::Settings, now); break;
+        }
+      }
+      return out;
+    }
+    if (y < kH - kNavH - 140) closePanel(now, -1);
+    return out;
+  }
+  if (g_open == Open::Info) { closePanel(now, -1); return out; }
+
+  // Tap on the pet.
+  if (g_anim == Anim::None && fabsf(x - g_petX) < 60 && y > kFeet - 128 && y < kFeet + 4) {
+    out.cmd = v.sleeping ? Cmd::Wake : Cmd::Tickle;
+  }
+  return out;
+}
+
+uint32_t hash32(uint32_t v) { v ^= v >> 16; v *= 0x7feb352d; v ^= v >> 15; v *= 0x846ca68b; v ^= v >> 16; return v; }
+
+void drawWipe(M5Canvas& c, float cover) {
+  // Blocks fill in a scattered order, like a pixel dissolve.
+  constexpr int B = 16, cols = kW / B, rows = kH / B;
+  const uint32_t limit = (uint32_t)(cover * 1000);
+  for (int by = 0; by < rows; ++by)
+    for (int bx = 0; bx < cols; ++bx)
+      if (hash32(by * cols + bx) % 1000 < limit) c.fillRect(bx * B, by * B, B, B, kInk);
+}
+
+}  // namespace
+
+// ── Shared helpers ────────────────────────────────────────────────────────
+void goTo(Screen s, uint32_t now) {
+  if (g_wiping) return;
+  g_wipeTo = s;
+  g_wipeStart = now;
+  g_wiping = true;
+}
+Screen current() { return g_screen; }
+
+void spawn(Item it, int x, int y, float vx, float vy, uint32_t now, uint32_t lifeMs, int scale, float gravity) {
+  Particle* slot = &g_parts[0];
+  for (auto& p : g_parts) {
+    if (now - p.born >= p.life) { slot = &p; break; }
+    if (p.born < slot->born) slot = &p;
+  }
+  *slot = Particle{now, lifeMs, (float)x, (float)y, vx, vy, gravity, it, (uint8_t)scale};
+}
+
+void burst(Item it, int x, int y, int n, uint32_t now, int scale) {
+  for (int i = 0; i < n; ++i) {
+    const float a = (i / (float)n) * 6.2832f + (now % 100) / 100.0f;
+    spawn(it, x, y, cosf(a) * 45, sinf(a) * 35 - 40, now, 900, scale, 30);
+  }
+}
+
+void drawParticles(M5Canvas& c, uint32_t now) {
+  for (auto& p : g_parts) {
+    const uint32_t age = now - p.born;
+    if (!p.life || age >= p.life) continue;
+    const float s = age / 1000.0f;
+    const int x = (int)(p.x + p.vx * s);
+    const int y = (int)(p.y + p.vy * s + 0.5f * p.g * s * s);
+    // Fade out by blinking in the last quarter (no alpha on 565 sprites).
+    if (age > p.life * 3 / 4 && (age / 60) % 2) continue;
+    pixel_art::drawItem(c, p.it, x, y, p.scale);
+  }
+}
+
+void drawPetAt(M5Canvas& c, int x, int feet, PetState st, uint32_t now, int scale, bool flip) {
+  // Cells are bottom-anchored with ~2 px of padding.
+  const int cy = feet - (32 - 2) * scale;
+  if (packs::hasActivePet()) {
+    packs::drawActive(c, x, cy, st, now, scale, flip);
+  } else {
+    c.fillEllipse(x, feet - 30, 22, 30, kWhite);
+    c.drawEllipse(x, feet - 30, 22, 30, kInk);
+  }
+}
+
+pixel_art::Tint tintFor(const View& v) {
+  if (v.sleeping || v.bedtime) return pixel_art::Tint::LightsOff;
+  switch (v.phase) {
+    case TimePhase::Night:   return pixel_art::Tint::Night;
+    case TimePhase::Evening: return pixel_art::Tint::Evening;
+    default:                 return pixel_art::Tint::Day;
+  }
+}
+
+const char* sceneFor(const View& v) {
+  const char* s = pixel_art::chosenScene();
+  return s && s[0] ? s : pixel_art::homeSceneFor(v.petId);
+}
+
+bool inside(int px, int py, int x, int y, int w, int h) {
+  return px >= x && px < x + w && py >= y && py < y + h;
+}
+
+void button(M5Canvas& c, int x, int y, int w, int h, const char* label, bool pressed, bool enabled) {
+  const uint16_t ink = enabled ? kInk : kTileDim;
+  c.fillRect(x + 2, y + 2, w, h, ink);                   // drop shadow
+  const int o = pressed ? 2 : 0;
+  c.fillRect(x + o, y + o, w, h, pressed ? kBarLine : kWhite);
+  c.drawRect(x + o, y + o, w, h, ink);
+  setFont(c, true);
+  c.setTextDatum(middle_center);
+  c.setTextColor(ink);
+  c.drawString(label, x + o + w / 2, y + o + h / 2 + 1);
+}
+
+int header(M5Canvas& c, const char* title) {
+  c.fillRect(0, 0, kW, 24, kBar);
+  c.drawFastHLine(0, 24, kW, kInk);
+  icon(c, Icon::Back, 8, 8, kInk, 1);
+  setFont(c, true);
+  c.setTextDatum(middle_center);
+  c.setTextColor(kInk);
+  c.drawString(title, kW / 2, 13);
+  return 25;
+}
+
+bool headerBackHit(int x, int y) { return y < 30 && x < 60; }
+
+// ── Public API ────────────────────────────────────────────────────────────
+void say(const char* text, uint32_t now, uint32_t ms) {
+  strncpy(g_say, text, sizeof g_say - 1);
+  g_say[sizeof g_say - 1] = 0;
+  g_sayUntil = now + ms;
+}
+
+void animate(Anim a, uint32_t now, int item) {
+  if (a == Anim::Clean) {
+    g_cleanPileCount = g_lastPileCount;
+    memcpy(g_cleanPiles, g_lastPiles, sizeof g_cleanPiles);
+  }
+  g_anim = a;
+  g_animStart = now;
+  g_animItem = item;
+  if (a == Anim::Play || a == Anim::Feed || a == Anim::Clean) g_targetX = g_petX;
+}
+
+bool busy(uint32_t now) { return g_anim != Anim::None && now - g_animStart < animLength(g_anim); }
+
+void draw(M5Canvas& c, const View& v) {
+  if (v.bedtime && g_screen != Screen::Home) { g_screen = Screen::Home; g_wiping = false; }
+  switch (g_screen) {
+    case Screen::Home:     drawHome(c, v); break;
+    case Screen::Game:     drawGame(c, v); break;
+    case Screen::Settings: drawSettings(c, v); break;
+    case Screen::Pets:     drawPets(c, v); break;
+    case Screen::Travel:   drawTravel(c, v); break;
+  }
+  if (g_wiping) {
+    const float p = (v.now - g_wipeStart) / (float)kWipeMs;
+    if (p >= 0.5f && g_screen != g_wipeTo) {
+      g_screen = g_wipeTo;
+      g_open = g_closing = Open::None;
+    }
+    if (p >= 1.0f) g_wiping = false;
+    else drawWipe(c, p < 0.5f ? p * 2 : (1 - p) * 2);
+  }
+}
+
+Command touch(M5Canvas& c, const View& v, int x, int y, bool wasPressed, bool pressed) {
+  if (g_wiping) return {};
+  switch (g_screen) {
+    case Screen::Home:     return touchHome(c, v, x, y, wasPressed);
+    case Screen::Game:     return touchGame(c, v, x, y, wasPressed, pressed);
+    case Screen::Settings: return touchSettings(c, v, x, y, wasPressed);
+    case Screen::Pets:     return touchPets(c, v, x, y, wasPressed);
+    case Screen::Travel:   return touchTravel(c, v, x, y, wasPressed);
+  }
+  return {};
+}
+
+}  // namespace pixel_app

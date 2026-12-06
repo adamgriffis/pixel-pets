@@ -166,7 +166,8 @@ PanelGeom panelGeom(const M5Canvas& c, int count, float progress) {
 }
 }  // namespace
 
-void panel(M5Canvas& c, const char* title, const Tile* tiles, int count, float progress) {
+void panel(M5Canvas& c, const char* title, const Tile* tiles, int count, float progress,
+           int pressed) {
   if (count > 6) count = 6;
   PanelGeom g = panelGeom(c, count, progress);
   const int bottom = c.height() - navHeight(c);
@@ -184,7 +185,7 @@ void panel(M5Canvas& c, const char* title, const Tile* tiles, int count, float p
     const int tx = 4 + col * g.tileW, ty = g.top + row * (g.tileH + 4);
     const Tile& t = tiles[i];
     const uint16_t ink = t.enabled ? kInk : kTileDim;
-    segmentedRect(c, tx + 1, ty, g.tileW - 2, g.tileH, kWhite, ink);
+    segmentedRect(c, tx + 1, ty, g.tileW - 2, g.tileH, i == pressed ? kBarLine : kWhite, ink);
     icon(c, t.icon, tx + g.tileW / 2 - kIconSize, ty + 5, t.icon == Icon::Heart ? kHeart : ink, 2);
     setFont(c);
     c.setTextDatum(bottom_center);

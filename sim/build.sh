@@ -55,7 +55,9 @@ SRCS=(
   "$ROOT/src/sounds/sounds.cpp"
   "$ROOT/src/packs.cpp"
   "$ROOT/src/ui/pixel_ui.cpp"
-  "$ROOT/src/ui/pixel_home.cpp"
+  "$ROOT/src/ui/pixel_app.cpp"
+  "$ROOT/src/ui/pixel_screens.cpp"
+  "$ROOT/src/ui/pixel_art.cpp"
   # simulator glue
   "$SIM_DIR/sim_main.cpp"
   "$SIM_DIR/sim_platform.cpp"
@@ -90,11 +92,12 @@ for p in "${pids[@]}"; do wait "$p"; done
 echo "$FLAGS_SIG" > "$OBJ/.flags"
 
 # Content packs from packs/src, embedded into the in-memory FS at /fs/packs.
-rm -rf "$OBJ/packs"
-python3 "$ROOT/tools/make_pack.py" "$ROOT/packs/src/sprites.json" -o "$OBJ/packs" >/dev/null
+rm -rf "$OBJ/packs" "$OBJ/fs"
+python3 "$ROOT/tools/make_pack.py" "$ROOT/packs/src/sprites.json" -o "$OBJ/fs/packs" >/dev/null
+python3 "$ROOT/tools/make_scene.py" "$ROOT/packs/scenes/scenes.json" -o "$OBJ/fs/scenes" >/dev/null
 
 em++ "${COMMON[@]}" "${OBJS[@]}" -o "$OUT/pixelpets.js" \
-  --embed-file "$OBJ/packs@/fs/packs" \
+  --embed-file "$OBJ/fs@/fs" \
   -sASYNCIFY -sASYNCIFY_STACK_SIZE=65536 \
   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432 -sSTACK_SIZE=1048576 \
   -sEXPORTED_RUNTIME_METHODS=UTF8ToString,stringToNewUTF8,ccall,FS -sFORCE_FILESYSTEM=1 \

@@ -1,0 +1,288 @@
+#include "pixel_art.h"
+#include "../storage.h"
+
+#include <Preferences.h>
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#if defined(ESP_PLATFORM)
+#include <esp_heap_caps.h>
+#endif
+
+namespace pixel_art {
+
+static void* allocBig(size_t n) {
+#if defined(ESP_PLATFORM)
+  if (void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM)) return p;
+#endif
+  return malloc(n);
+}
+
+namespace {
+
+constexpr int kMaxScenes = 16;
+char     g_ids[kMaxScenes][25];
+char     g_names[kMaxScenes][17];
+uint8_t  g_count = 0;
+char     g_chosen[25] = "";
+bool     g_chosenLoaded = false;
+
+// Decoded scene cache (byte-swapped RGB565, as pushImage expects).
+uint16_t* g_buf = nullptr;
+int       g_w = 0, g_h = 0;
+char      g_bufId[25] = "";
+Tint      g_bufTint = Tint::Day;
+bool      g_bufOk = false;
+
+struct Thumb { char id[25]; int step; uint16_t* px; int w, h; };
+Thumb g_thumbs[8] = {};
+
+String scenePath(const char* id) { return String(kStorageRoot) + "/scenes/" + id + ".pxsc"; }
+
+uint16_t tintColour(uint16_t c, Tint t) {
+  int r = (c >> 11) << 3, g = ((c >> 5) & 0x3F) << 2, b = (c & 0x1F) << 3;
+  switch (t) {
+    case Tint::Day: return c;
+    case Tint::Evening: r = r * 85 / 100 + 30; g = g * 70 / 100 + 10; b = b * 70 / 100 + 18; break;
+    case Tint::Night:   r = r * 30 / 100;      g = g * 34 / 100;      b = b * 55 / 100 + 18; break;
+    case Tint::LightsOff: r = r * 18 / 100;    g = g * 20 / 100;      b = b * 38 / 100 + 12; break;
+  }
+  if (r > 255) r = 255;
+  if (g > 255) g = 255;
+  if (b > 255) b = 255;
+  return lgfx::color565(r, g, b);
+}
+
+inline uint16_t swap16(uint16_t v) { return (uint16_t)((v >> 8) | (v << 8)); }
+
+struct SceneFile {
+  FILE* f = nullptr;
+  int w = 0, h = 0, palLen = 0;
+  uint16_t pal[256];
+  long pixelOffset = 0;
+  ~SceneFile() { if (f) fclose(f); }
+  bool open(const char* id) {
+    String p = scenePath(id);
+    f = fopen(p.c_str(), "rb");
+    if (!f) return false;
+    uint8_t hdr[12];
+    if (fread(hdr, 1, 12, f) != 12 || memcmp(hdr, "PXSC", 4) != 0 || hdr[4] != 1) return false;
+    w = hdr[6] | (hdr[7] << 8);
+    h = hdr[8] | (hdr[9] << 8);
+    palLen = hdr[10] | (hdr[11] << 8);
+    if (w <= 0 || h <= 0 || w > 480 || h > 480 || palLen < 1 || palLen > 256) return false;
+    uint8_t raw[512];
+    if (fread(raw, 1, 2u * palLen, f) != 2u * palLen) return false;
+    for (int i = 0; i < palLen; ++i) pal[i] = (uint16_t)(raw[2 * i] | (raw[2 * i + 1] << 8));
+    pixelOffset = ftell(f);
+    return true;
+  }
+};
+
+bool decode(const char* id, Tint tint) {
+  SceneFile sf;
+  if (!sf.open(id)) return false;
+  if (!g_buf || g_w != sf.w || g_h != sf.h) {
+    free(g_buf);
+    g_buf = (uint16_t*)allocBig((size_t)sf.w * sf.h * 2);
+    if (!g_buf) return false;
+    g_w = sf.w; g_h = sf.h;
+  }
+  uint16_t lut[256];
+  for (int i = 0; i < sf.palLen; ++i) lut[i] = swap16(tintColour(sf.pal[i], tint));
+  uint8_t row[480];
+  for (int y = 0; y < sf.h; ++y) {
+    if (fread(row, 1, sf.w, sf.f) != (size_t)sf.w) return false;
+    uint16_t* dst = g_buf + y * sf.w;
+    for (int x = 0; x < sf.w; ++x) dst[x] = lut[row[x] < sf.palLen ? row[x] : 0];
+  }
+  return true;
+}
+
+void loadChosen() {
+  if (g_chosenLoaded) return;
+  g_chosenLoaded = true;
+  Preferences p;
+  if (p.begin("pixel", true)) {
+    String s = p.getString("scn", "");
+    strncpy(g_chosen, s.c_str(), sizeof g_chosen - 1);
+    p.end();
+  }
+}
+
+}  // namespace
+
+void scanScenes() {
+  g_count = 0;
+  String dir = String(kStorageRoot) + "/scenes";
+  DIR* d = opendir(dir.c_str());
+  if (!d) return;
+  while (dirent* e = readdir(d)) {
+    const char* n = e->d_name;
+    size_t len = strlen(n);
+    if (len < 6 || len > 29 || strcmp(n + len - 5, ".pxsc") != 0) continue;
+    if (len > 11 && strncmp(n + len - 11, "_night", 6) == 0) continue;
+    if (g_count >= kMaxScenes) break;
+    memcpy(g_ids[g_count], n, len - 5);
+    g_ids[g_count][len - 5] = 0;
+    // Display name: id with '_' → ' ', upper-cased (the pixel font is caps).
+    size_t k = 0;
+    for (; k < sizeof g_names[0] - 1 && g_ids[g_count][k]; ++k) {
+      char ch = g_ids[g_count][k];
+      g_names[g_count][k] = ch == '_' ? ' ' : (ch >= 'a' && ch <= 'z') ? ch - 32 : ch;
+    }
+    g_names[g_count][k] = 0;
+    ++g_count;
+  }
+  closedir(d);
+  // Stable order.
+  for (int i = 1; i < g_count; ++i)
+    for (int j = i; j > 0 && strcmp(g_ids[j - 1], g_ids[j]) > 0; --j) {
+      char t[25]; strcpy(t, g_ids[j]); strcpy(g_ids[j], g_ids[j - 1]); strcpy(g_ids[j - 1], t);
+      char u[17]; strcpy(u, g_names[j]); strcpy(g_names[j], g_names[j - 1]); strcpy(g_names[j - 1], u);
+    }
+  Serial.printf("[pixel] %u scene(s)\n", g_count);
+}
+
+uint8_t     sceneCount()          { return g_count; }
+const char* sceneId(uint8_t i)    { return i < g_count ? g_ids[i] : ""; }
+const char* sceneName(uint8_t i)  { return i < g_count ? g_names[i] : ""; }
+
+const char* chosenScene() { loadChosen(); return g_chosen; }
+
+void chooseScene(const char* id) {
+  loadChosen();
+  strncpy(g_chosen, id ? id : "", sizeof g_chosen - 1);
+  Preferences p;
+  if (p.begin("pixel", false)) { p.putString("scn", g_chosen); p.end(); }
+}
+
+const char* homeSceneFor(const char* petId) {
+  if (!petId) return "meadow";
+  if (strstr(petId, "ant"))     return "garden";
+  if (strstr(petId, "dragon"))  return "desert";
+  if (strstr(petId, "duck"))    return "pond";
+  if (strstr(petId, "prairie")) return "prairie";
+  return "meadow";
+}
+
+void drawScene(M5Canvas& c, const char* id, Tint tint) {
+  // A dedicated night painting beats a tinted day one.
+  char want[25];
+  Tint useTint = tint;
+  strncpy(want, id, sizeof want - 1); want[sizeof want - 1] = 0;
+  if (tint == Tint::Night || tint == Tint::LightsOff) {
+    char night[32];
+    snprintf(night, sizeof night, "%s_night", id);
+    FILE* f = fopen(scenePath(night).c_str(), "rb");
+    if (f) {
+      fclose(f);
+      strncpy(want, night, sizeof want - 1);
+      useTint = tint == Tint::LightsOff ? Tint::Evening : Tint::Day;
+    }
+  }
+  if (!g_bufOk || strcmp(g_bufId, want) != 0 || g_bufTint != useTint) {
+    g_bufOk = decode(want, useTint);
+    strncpy(g_bufId, want, sizeof g_bufId - 1);
+    g_bufTint = useTint;
+  }
+  if (g_bufOk) {
+    c.pushImage(0, 0, g_w, g_h, g_buf);
+  } else {
+    c.fillScreen(tint == Tint::Day ? lgfx::color565(120, 196, 255) : lgfx::color565(22, 28, 66));
+    c.fillRect(0, c.height() * 2 / 3, c.width(), c.height() / 3,
+               tint == Tint::Day ? lgfx::color565(94, 170, 72) : lgfx::color565(40, 70, 50));
+  }
+}
+
+void drawSceneThumb(M5Canvas& c, const char* id, int x, int y, int step) {
+  Thumb* t = nullptr;
+  for (auto& th : g_thumbs) if (th.px && th.step == step && strcmp(th.id, id) == 0) { t = &th; break; }
+  if (!t) {
+    Thumb* slot = &g_thumbs[0];
+    for (auto& th : g_thumbs) if (!th.px) { slot = &th; break; }
+    free(slot->px); slot->px = nullptr;
+    SceneFile sf;
+    if (!sf.open(id)) return;
+    slot->w = sf.w / step; slot->h = sf.h / step;
+    slot->px = (uint16_t*)allocBig((size_t)slot->w * slot->h * 2);
+    if (!slot->px) return;
+    uint8_t row[480];
+    for (int ty = 0; ty < slot->h; ++ty) {
+      fseek(sf.f, sf.pixelOffset + (long)ty * step * sf.w, SEEK_SET);
+      if (fread(row, 1, sf.w, sf.f) != (size_t)sf.w) break;
+      for (int tx = 0; tx < slot->w; ++tx) slot->px[ty * slot->w + tx] = swap16(sf.pal[row[tx * step] % sf.palLen]);
+    }
+    strncpy(slot->id, id, sizeof slot->id - 1);
+    slot->step = step;
+    t = slot;
+  }
+  c.pushImage(x, y, t->w, t->h, t->px);
+}
+
+// ── Items: code-drawn 12x12 icons (replaced by the Codex item atlas later) ──
+namespace {
+// Palette letters: k ink, w white, r red, R dark red, g green, d dark green,
+// y yellow, o orange, n brown, N dark brown, b blue, l light blue, p pink,
+// s grey, P purple.
+uint16_t pc(char ch) {
+  switch (ch) {
+    case 'k': return lgfx::color565(0x1E, 0x28, 0x50);
+    case 'w': return lgfx::color565(255, 255, 255);
+    case 'r': return lgfx::color565(230, 60, 70);
+    case 'R': return lgfx::color565(160, 30, 50);
+    case 'g': return lgfx::color565(110, 200, 80);
+    case 'd': return lgfx::color565(50, 130, 60);
+    case 'y': return lgfx::color565(255, 214, 64);
+    case 'o': return lgfx::color565(250, 150, 50);
+    case 'n': return lgfx::color565(150, 96, 52);
+    case 'N': return lgfx::color565(100, 60, 34);
+    case 'b': return lgfx::color565(70, 130, 230);
+    case 'l': return lgfx::color565(170, 220, 255);
+    case 'p': return lgfx::color565(255, 150, 190);
+    case 's': return lgfx::color565(170, 175, 190);
+    case 'P': return lgfx::color565(150, 90, 200);
+    default:  return 0;
+  }
+}
+const char* const kItems[(int)Item::Count][12] = {
+  /* Apple */  {".....dd.....", "....d.......", "..rrrkrrr...", ".rrrrrrrrrr.", "rrwrrrrrrrrr", "rwrrrrrrrrrr", "rrrrrrrrrrrr", "rrrrrrrrrrRr", ".rrrrrrrrRr.", ".rrrrrrrRRr.", "..rrRRRRRr..", "...rr..rr..."},
+  /* Berries */{"......dd....", ".....d......", "...PP.PP....", "..PwPPPwP...", "..PPPPPPP...", "...PP.PP....", ".PP.PP.PP...", "PwPPwPPwPP..", "PPPPPPPPPP..", ".PP.PP.PP...", "............", "............"},
+  /* Fish */   {"............", "............", "...bbbbb....", "..bbbbbbbb.b", ".bkbbbbbbbbb", "bbbbbbblbbbb", "bbbllllllbbb", ".bbbbbbbbb.b", "..bbbbbbb...", "...bbbbb....", "............", "............"},
+  /* Meat */   {"............", "...nnnnn....", "..nrrrrrn...", ".nrrprrrrn..", ".nrrrrrrrn..", ".nrrrrrprn..", "..nrrrrrnww.", "...nnnnnwwww", "........ww.w", "............", "............", "............"},
+  /* Leaf */   {"..........d.", ".......ggd..", ".....gggd...", "...ggggdg...", "..gggdggg...", ".ggdgggg....", ".gdgggg.....", ".dgggg......", "d.gg........", "d...........", "............", "............"},
+  /* Bug */    {"............", "...k...k....", "....k.k.....", "...kkkkk....", "..kgggggk...", "k.gggkggg.k.", ".kggkkkggk..", "k.gggkggg.k.", "..kgggggk...", "...kkkkk....", "............", "............"},
+  /* Ball */   {"...rrrrrr...", "..rrwwrrrr..", ".rrwwrrrrrr.", "rrrrrrrrrrrr", "rrrrrrrrrrrr", "wwwwwwwwwwww", "wwwwwwwwwwww", "rrrrrrrrrrrr", "rrrrrrrrrrRr", ".rrrrrrrrRr.", "..rrrrrrRr..", "...rrrrrr..."},
+  /* PlushMouse */{"............", ".ss.........", "spps........", "sss.sssss...", "..sssssssss.", ".skssssssss.", "sssssssssss.", ".ppsssssss..", "......s.s.pp", "..........p.", "............", "............"},
+  /* Teddy */  {".nn....nn...", "nNn....nNn..", ".nnnnnnnn...", ".nknnnnkn...", ".nnnNNnnn...", "..nnkknn....", "nnnnnnnnnn..", "n.nnnnnn.n..", "..nnnnnn....", "..nn..nn....", ".Nnn..nnN...", "............"},
+  /* Bone */   {"............", "ww......ww..", "www....www..", ".wwwwwwww...", ".wwwwwwww...", "www....www..", "ww......ww..", "............", "............", "............", "............", "............"},
+  /* Frisbee */{"............", "............", "...oooooo...", ".oooyyyyooo.", "ooyyyyyyyyoo", "oyyyyyyyyyyo", "ooyyyyyyyyoo", ".oooooooooo.", "...oooooo...", "............", "............", "............"},
+  /* Poop */   {".....n......", "....nn......", "...nnnn.....", "..nNnnnn....", "..nnnnnn....", ".nnNnnnnn...", ".nnnnnNnn...", "nnnNnnnnnn..", "nnnnnnnnNn..", ".nnnnnnnn...", "............", "............"},
+  /* Soap */   {"............", "....lll.....", "...lwwll....", "..lw...ll...", "..l.....l...", "..l.....l...", "..ll...ll...", "...llll.l...", "....lll.....", "............", "............", "............"},
+  /* Sponge */ {"............", "............", ".yyyyyyyyy..", ".yoyyyoyyy..", ".yyyyyyyoy..", ".yyoyyyyyy..", ".gggggggggg.", ".dddddddddd.", "............", "............", "............", "............"},
+  /* Sparkle */{".....y......", ".....y......", ".....y......", "....yyy.....", "yyyyywyyyyy.", "....yyy.....", ".....y......", ".....y......", ".....y......", "............", "............", "............"},
+  /* Drop */   {".....b......", ".....b......", "....bbb.....", "....bbb.....", "...bblbb....", "...blbbb....", "...bbbbb....", "....bbb.....", "............", "............", "............", "............"},
+  /* Zzz */    {"kkkkkk......", "....k.......", "...k........", "..k.........", ".k..........", "kkkkkk......", "......kkkk..", "........k...", ".......k....", "......kkkk..", "............", "............"},
+  /* Heart */  {"............", ".rr...rr....", "rwrr.rrrr...", "rwrrrrrrr...", "rrrrrrrrr...", ".rrrrrrr....", "..rrrrr.....", "...rrr......", "....r.......", "............", "............", "............"},
+  /* Star */   {".....y......", "....yyy.....", "....yyy.....", "yyyyyyyyyyy.", ".yyyyyyyyy..", "..yyyyyyy...", "..yyyyyyy...", ".yyy...yyy..", ".yy.....yy..", "............", "............", "............"},
+  /* Coin */   {"...oooooo...", "..oyyyyyyo..", ".oyyoyyyyyo.", ".oyyoyyyyyo.", ".oyyoyyyyyo.", ".oyyoyyyyyo.", ".oyyyyyyyyo.", "..oyyyyyyo..", "...oooooo...", "............", "............", "............"},
+  /* BowlEmpty */{"............", "............", "............", "............", "............", "kkkkkkkkkkkk", "kbbbbbbbbbbk", ".kbbbbbbbbk.", ".kblbbbbbbk.", "..kbbbbbbk..", "...kkkkkk...", "............"},
+  /* BowlFull */ {"............", "............", "...nnonn....", "..nonnnon...", ".nnnonnnnn..", "kkkkkkkkkkkk", "kbbbbbbbbbbk", ".kbbbbbbbbk.", ".kblbbbbbbk.", "..kbbbbbbk..", "...kkkkkk...", "............"},
+};
+}  // namespace
+
+void drawItem(M5Canvas& c, Item it, int cx, int cy, int scale) {
+  if ((int)it >= (int)Item::Count) return;
+  const char* const* rows = kItems[(int)it];
+  const int x0 = cx - 6 * scale, y0 = cy - 6 * scale;
+  for (int y = 0; y < 12; ++y) {
+    for (int x = 0; x < 12; ++x) {
+      const char ch = rows[y][x];
+      if (ch == '.' || !ch) continue;
+      c.fillRect(x0 + x * scale, y0 + y * scale, scale, scale, pc(ch));
+    }
+  }
+}
+
+}  // namespace pixel_art

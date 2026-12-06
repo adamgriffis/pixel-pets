@@ -31,6 +31,14 @@
     "bearded_dragon": {
       "name": "Bearded dragon",
       "sheet": "bearded_dragon.png"
+    },
+    "bufflehead_duck": {
+      "name": "Bufflehead duck",
+      "sheet": "bufflehead_duck.png"
+    },
+    "prairie_dog": {
+      "name": "Prairie dog",
+      "sheet": "prairie_dog.png"
     }
   }
 }
