@@ -64,12 +64,17 @@ jobs:
           fi
 
       - name: Build firmware for every target
+        env:
+          PIXELPETS_VERSION: ${{ steps.meta.outputs.version }}
+          PIXELPETS_BUILD: ${{ github.run_number }}
+          PIXELPETS_OTA_MANIFEST_URL: ${{ vars.PIXELPETS_OTA_MANIFEST_URL }}
         run: pio run -e cores3 -e visu -e core2 -e pip -e pip-s3
 
       - name: Merge per-env outputs into single offset-0x0 images
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           MODE: ${{ steps.meta.outputs.mode }}
+          FIRMWARE_BASE_URL: ${{ vars.PIXELPETS_FIRMWARE_BASE_URL }}
         run: |
           set -euo pipefail
           mkdir -p release-bins
@@ -105,6 +110,19 @@ jobs:
             echo "::endgroup::"
           done
 
+          # OTA: app-only images (what Update writes into the idle slot) plus
+          # one manifest per WiFi pet. FIRMWARE_BASE_URL is where the .bin
+          # files will be downloadable from; see docs/ota.md.
+          BASE="${FIRMWARE_BASE_URL:-https://github.com/${GITHUB_REPOSITORY}/releases/download/${VERSION}}"
+          for env in cores3 visu core2; do
+            friendly=${NAME[$env]}
+            app="pixel-pets-${VERSION}-${friendly}-ota.bin"
+            cp ".pio/build/$env/firmware.bin" "release-bins/$app"
+            md5=$(md5sum "release-bins/$app" | cut -d' ' -f1)
+            printf '{"version":"%s","build":%s,"url":"%s/%s","md5":"%s"}\n' \
+              "$VERSION" "$GITHUB_RUN_NUMBER" "$BASE" "$app" "$md5" > "release-bins/ota-${friendly}.json"
+          done
+
           echo
           echo "Final assets ($MODE mode, version=$VERSION):"
           ls -lh release-bins/
@@ -113,7 +131,9 @@ jobs:
         if: steps.meta.outputs.mode == 'release'
         uses: softprops/action-gh-release@v3
         with:
-          files: release-bins/*.bin
+          files: |
+            release-bins/*.bin
+            release-bins/*.json
           fail_on_unmatched_files: true
 
       - name: Upload binaries as workflow artifact  (manual dry run only)
@@ -121,6 +141,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pixel-pets-firmware-${{ steps.meta.outputs.version }}
-          path: release-bins/*.bin
+          path: |
+            release-bins/*.bin
+            release-bins/*.json
           retention-days: 7
           if-no-files-found: error

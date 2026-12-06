@@ -27,6 +27,7 @@
 #include "screenshot.h"
 #include "wifi_config.h"
 #include "world.h"
+#include "ota.h"
 
 #if TARGET_HAS_LLM
 // ─── Voice — System-Prompt ──────────────────────────────────────────────────
@@ -4941,6 +4942,9 @@ static void bootSyncTask(void* /*param*/) {
     if (wifiIsConnected()) {
       uint32_t epoch = (uint32_t)time(nullptr);
       fetchWorldIfStale(epoch);
+      // Only records whether an update exists; installing is the parent's
+      // call, from the parent web page.
+      ota::check();
     }
   }
   wifiPowerOff();
