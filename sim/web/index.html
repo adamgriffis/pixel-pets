@@ -82,6 +82,26 @@
     setStatus: (t) => { statusEl.textContent = t ? t.replace(/\(\d+\/\d+\)/, '') : 'Running'; },
     onAbort: (r) => { statusEl.textContent = 'Stopped: ' + r; }
   };
+  // Touchscreens: SDL reads the pointer position from its mouse state, which
+  // a touch doesn't move first, so a tap landed where the previous tap was
+  // (a tap on MENU tickled the pet). Turn each touch into mouse events at the
+  // touch point, and keep SDL's own touch handling out of the way.
+  (() => {
+    const cv = document.getElementById('canvas');
+    const send = (type, t) => cv.dispatchEvent(new MouseEvent(type, {
+      bubbles: true, cancelable: true, view: window, button: 0, buttons: type === 'mouseup' ? 0 : 1,
+      clientX: t.clientX, clientY: t.clientY, screenX: t.screenX, screenY: t.screenY }));
+    const on = (name, fn) => window.addEventListener(name, (e) => {
+      if (e.target !== cv) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      fn(e.changedTouches[0]);
+    }, { capture: true, passive: false });
+    on('touchstart', (t) => { send('mousemove', t); send('mousedown', t); });
+    on('touchmove', (t) => send('mousemove', t));
+    on('touchend', (t) => { send('mousemove', t); send('mouseup', t); });
+    on('touchcancel', (t) => send('mouseup', t));
+  })();
   const pack = document.getElementById('pack');
   const call = (fn, ret, types, args) => { try { return Module.ccall(fn, ret, types, args); } catch (e) { return null; } };
   const skip = (sec, label) => { call('sim_skip', null, ['number'], [sec]); statusEl.textContent = 'Skipped ' + label; };
