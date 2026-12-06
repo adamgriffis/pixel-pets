@@ -17,5 +17,7 @@ bool hasCall(const char* speciesId);
 // Draws the album photo (animals/<id>.photo) with its top-left at x, y.
 // False if there is none.
 bool drawPhoto(M5Canvas& c, const char* speciesId, int x, int y);
+// The photo's author and licence line. False if there is none.
+bool photoCredit(const char* speciesId, char* out, size_t n);
 
 }  // namespace animals

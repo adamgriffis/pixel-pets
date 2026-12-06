@@ -108,6 +108,17 @@ bool drawPhoto(M5Canvas& c, const char* speciesId, int x, int y) {
   return ok;
 }
 
+bool photoCredit(const char* speciesId, char* out, size_t n) {
+  if (!speciesId || !speciesId[0] || n == 0) return false;
+  char p[80];
+  pathFor(p, sizeof p, speciesId, "credit");
+  return eachLine(p, [&](const char* line) {
+    strncpy(out, line, n - 1);
+    out[n - 1] = 0;
+    return true;
+  });
+}
+
 bool playCall(const char* speciesId) {
   if (!speciesId || !speciesId[0]) return false;
   if (strcmp(g_callId, speciesId) != 0) {

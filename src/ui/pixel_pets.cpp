@@ -457,7 +457,23 @@ void drawCard(M5Canvas& c, const View& v, uint8_t i) {
   header(c, t);
   const int px = 20, py = 30, pw = 200, ph = 150;
   c.fillRect(px - 3, py - 3, pw + 6, ph + 6, kInk);
-  if (!animals::drawPhoto(c, info->id, px, py)) {
+  if (animals::drawPhoto(c, info->id, px, py)) {
+    // Credit the photographer on a strip across the photo's foot.
+    char cr[80];
+    if (animals::photoCredit(info->id, cr, sizeof cr)) {
+      upper(cr);
+      setFont(c);
+      c.fillRect(px, py + ph - 11, pw, 11, kInk);
+      c.setClipRect(px, py + ph - 11, pw, 11);
+      const char* line = cr;
+      if (c.textWidth(line) > pw - 6 && strncmp(line, "PHOTO: ", 7) == 0) line += 7;
+      c.setTextDatum(top_center);
+      c.setTextColor(kWhite);
+      c.drawString(line, px + pw / 2, py + ph - 9);
+      c.setTextDatum(top_left);
+      c.clearClipRect();
+    }
+  } else {
     // No photo installed: the pet itself on a sky card.
     c.fillRect(px, py, pw, ph, lgfx::color565(0xCF, 0xE6, 0xFF));
     if (e) packs::drawPetPreview(c, info->id, 0, 0, kW / 2, py + ph / 2, 8);

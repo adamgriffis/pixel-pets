@@ -1,0 +1,58 @@
+{
+  "gray_wolf": {
+    "title": "Eurasian wolf 2",
+    "author": "Mas3cf",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Eurasian_wolf_2.jpg"
+  },
+  "red_wolf": {
+    "title": "Red wolf",
+    "author": "LaggedOnUser (via Flickr)",
+    "license": "CC BY-SA 2.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/2.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Red_wolf_(4531335218).jpg"
+  },
+  "arctic_wolf": {
+    "title": "Arctic Wolf in Aulavik National Park 04 (cropped)",
+    "author": "Stephan Sprinz",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Arctic_Wolf_in_Aulavik_National_Park_04_(cropped).jpg"
+  },
+  "leafcutter_ant": {
+    "title": "Atta cephalotes (leaf-cutter ants), Wilhelma Zoo",
+    "author": "Pjt56",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Atta_cephalotes-pjt.jpg"
+  },
+  "garden_ant": {
+    "title": "Black Garden Ant tending Citrus Mealybug",
+    "author": "Katja Schulz",
+    "license": "CC BY 2.0",
+    "license_url": "https://creativecommons.org/licenses/by/2.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Black_Garden_Ant_tending_Citrus_Mealybug_(16063538972).jpg"
+  },
+  "bearded_dragon": {
+    "title": "Bartagame (fcm)",
+    "author": "Frank C. Müller",
+    "license": "CC BY-SA 2.5",
+    "license_url": "https://creativecommons.org/licenses/by-sa/2.5/",
+    "source": "https://commons.wikimedia.org/wiki/File:Bartagame_(fcm).jpg"
+  },
+  "bufflehead_duck": {
+    "title": "Bufflehead (male)",
+    "author": "Don Faulkner",
+    "license": "CC BY-SA 2.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/2.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Bufflehead_(male)_(16255698348).jpg"
+  },
+  "prairie_dog": {
+    "title": "Prairie dog Theodore Roosevelt NP ND1",
+    "author": "Acroterion",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Prairie_dog_Theodore_Roosevelt_NP_ND1.jpg"
+  }
+}
