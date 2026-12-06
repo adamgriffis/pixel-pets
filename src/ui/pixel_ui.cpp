@@ -3,6 +3,7 @@
 #include "font_silkscreen_bold8.h"
 #include "../storage.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 namespace pixel_ui {
@@ -61,65 +62,70 @@ void shadowText(M5Canvas& c, const char* s, int x, int y, uint16_t col, uint16_t
 
 namespace {
 
-// Painted icons from /fs/icons.pxit (tools/make_items.py format, 18x18).
-// They replace the 9x9 bitmaps wherever an icon is drawn at 2x or more.
 const char* const kIconNames[] = {
   "care", "menu", "info", "feed", "play", "clean", "sleep", "medicine",
   "games", "travel", "friends", "timer", "settings", nullptr,
   "gather", nullptr, nullptr, "camera",
 };
 constexpr int kIconCount = sizeof kIconNames / sizeof kIconNames[0];
-constexpr int kAtlasEdge = kIconSize * 2;
-
+// Painted icons: /fs/icons.pxit (18x18) and /fs/icons36.pxit (36x36), both in
+// the tools/make_items.py format. They replace the 9x9 bitmaps wherever an
+// icon is drawn at 2x (18 px) or 4x (36 px).
 struct IconAtlas {
-  bool     tried = false;
-  uint16_t pal[256] = {};
-  uint8_t  px[kIconCount][kAtlasEdge * kAtlasEdge] = {};
-  bool     has[kIconCount] = {};
-} g_icons;
+  const char* file;
+  int         edge;
+  bool        tried = false;
+  uint16_t    pal[256] = {};
+  uint8_t*    px[kIconCount] = {};
+};
+IconAtlas g_small{"icons.pxit", kIconSize * 2}, g_large{"icons36.pxit", kIconSize * 4};
 
-void loadIconAtlas() {
-  g_icons.tried = true;
+void loadIconAtlas(IconAtlas& a) {
+  a.tried = true;
   char path[48];
-  snprintf(path, sizeof path, "%s/icons.pxit", kStorageRoot);
+  snprintf(path, sizeof path, "%s/%s", kStorageRoot, a.file);
   FILE* f = fopen(path, "rb");
   if (!f) return;
   uint8_t h[8];
   char names[32][16];
   uint8_t raw[512];
   bool ok = fread(h, 1, 8, f) == 8 && memcmp(h, "PXIT", 4) == 0 && h[4] == 1 &&
-            h[5] == kAtlasEdge && h[6] > 0 && h[6] <= 32 && h[7] > 0 &&
+            h[5] == a.edge && h[6] > 0 && h[6] <= 32 && h[7] > 0 &&
             fread(names, 16, h[6], f) == h[6] && fread(raw, 1, 2u * h[7], f) == 2u * h[7];
-  for (int i = 0; ok && i < h[7]; ++i) g_icons.pal[i + 1] = (uint16_t)(raw[2 * i] | (raw[2 * i + 1] << 8));
-  uint8_t cell[kAtlasEdge * kAtlasEdge];
-  for (int j = 0; ok && j < h[6]; ++j) {
-    ok = fread(cell, 1, sizeof cell, f) == sizeof cell;
-    for (int k = 0; ok && k < kIconCount; ++k)
-      if (kIconNames[k] && strncmp(names[j], kIconNames[k], 16) == 0) {
-        memcpy(g_icons.px[k], cell, sizeof cell);
-        g_icons.has[k] = true;
-      }
-  }
+  for (int i = 0; ok && i < h[7]; ++i) a.pal[i + 1] = (uint16_t)(raw[2 * i] | (raw[2 * i + 1] << 8));
+  const size_t cell = (size_t)a.edge * a.edge;
+  uint8_t* buf = ok ? (uint8_t*)malloc(cell * h[6]) : nullptr;
+  ok = buf && fread(buf, cell, h[6], f) == h[6];
   fclose(f);
-  if (!ok) memset(g_icons.has, 0, sizeof g_icons.has);
+  if (!ok) { free(buf); return; }
+  for (int j = 0; j < h[6]; ++j)
+    for (int k = 0; k < kIconCount; ++k)
+      if (kIconNames[k] && strncmp(names[j], kIconNames[k], 16) == 0) a.px[k] = buf + j * cell;
+}
+
+void drawAtlasCell(M5Canvas& c, const IconAtlas& a, const uint8_t* px, int x, int y, uint16_t col, int s) {
+  for (int r = 0; r < a.edge; ++r)
+    for (int k = 0; k < a.edge;) {
+      const uint8_t idx = px[r * a.edge + k];
+      int run = 1;
+      while (k + run < a.edge && px[r * a.edge + k + run] == idx) ++run;
+      if (idx) c.fillRect(x + k * s, y + r * s, run * s, s, col == kTileDim ? col : a.pal[idx]);
+      k += run;
+    }
 }
 
 // Disabled tiles pass kTileDim: the painted icon then draws as a flat silhouette.
 bool atlasIcon(M5Canvas& c, Icon which, int x, int y, uint16_t col, int scale) {
   if (scale < 2 || (int)which >= kIconCount) return false;
-  if (!g_icons.tried) loadIconAtlas();
-  if (!g_icons.has[(int)which]) return false;
-  const int s = scale / 2;
-  const uint8_t* px = g_icons.px[(int)which];
-  for (int r = 0; r < kAtlasEdge; ++r)
-    for (int k = 0; k < kAtlasEdge;) {
-      const uint8_t idx = px[r * kAtlasEdge + k];
-      int run = 1;
-      while (k + run < kAtlasEdge && px[r * kAtlasEdge + k + run] == idx) ++run;
-      if (idx) c.fillRect(x + k * s, y + r * s, run * s, s, col == kTileDim ? col : g_icons.pal[idx]);
-      k += run;
-    }
-  return true;
+  for (IconAtlas* a : {&g_large, &g_small}) {
+    const int s = scale * kIconSize / a->edge;
+    if (s < 1) continue;
+    if (!a->tried) loadIconAtlas(*a);
+    if (!a->px[(int)which]) continue;
+    drawAtlasCell(c, *a, a->px[(int)which], x, y, col, s);
+    return true;
+  }
+  return false;
 }
 
 }  // namespace
@@ -225,7 +231,7 @@ PanelGeom panelGeom(const M5Canvas& c, int count, float progress) {
   const int rows = count > 3 ? 2 : 1;
   g.w = c.width();
   g.tileW = (g.w - 8) / 3;
-  g.tileH = c.height() > c.width() ? 50 : 40;
+  g.tileH = c.height() > c.width() ? 54 : 40;
   g.h = 18 + rows * (g.tileH + 4) + 4;
   g.x = 0;
   const int bottom = c.height() - navHeight(c);
@@ -255,7 +261,8 @@ void panel(M5Canvas& c, const char* title, const Tile* tiles, int count, float p
     const Tile& t = tiles[i];
     const uint16_t ink = t.enabled ? kInk : kTileDim;
     segmentedRect(c, tx + 1, ty, g.tileW - 2, g.tileH, i == pressed ? kBarLine : kWhite, ink);
-    icon(c, t.icon, tx + g.tileW / 2 - kIconSize, ty + 5, t.icon == Icon::Heart ? kHeart : ink, 2);
+    const int is = c.height() > c.width() ? 4 : 2;
+    icon(c, t.icon, tx + g.tileW / 2 - kIconSize * is / 2, ty + 4, t.icon == Icon::Heart ? kHeart : ink, is);
     setFont(c);
     c.setTextDatum(bottom_center);
     c.setTextColor(ink);

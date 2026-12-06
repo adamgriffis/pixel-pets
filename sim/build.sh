@@ -107,6 +107,7 @@ python3 "$ROOT/tools/make_pack.py" "$ROOT/packs/src/sprites.json" -o "$OBJ/fs/pa
 python3 "$ROOT/tools/make_scene.py" "$ROOT/packs/scenes/scenes.json" -o "$OBJ/fs/scenes" >/dev/null
 python3 "$ROOT/tools/make_items.py" "$ROOT/packs/items/items.json" -o "$OBJ/fs/items.pxit" >/dev/null
 python3 "$ROOT/tools/make_items.py" "$ROOT/packs/icons/icons.json" -o "$OBJ/fs/icons.pxit" >/dev/null
+python3 "$ROOT/tools/make_items.py" "$ROOT/packs/icons/icons36.json" -o "$OBJ/fs/icons36.pxit" >/dev/null
 python3 "$ROOT/tools/make_animals.py" "$ROOT/packs/animals/animals.json" -o "$OBJ/fs/animals" >/dev/null
 
 em++ "${COMMON[@]}" "${OBJS[@]}" -o "$OUT/pixelpets.js" \
