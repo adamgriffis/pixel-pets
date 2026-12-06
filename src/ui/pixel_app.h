@@ -124,5 +124,8 @@ const char* adoptChoice(int i);
 void    growthLine(const View& v, char* out, size_t n);
 // Text for a disabled Adopt button, or "" when adopting is allowed.
 void    adoptReason(const View& v, char* out, size_t n);
+// Boot splash: the pet's home scene, the wordmark dropping in and the pet
+// walking on. `progress` 0..1 fills the heart bar; `status` sits below it.
+void    drawSplash(M5Canvas& c, uint32_t elapsedMs, float progress, const char* status);
 
 }  // namespace pixel_app
