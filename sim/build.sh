@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Build the Pixel Pets browser simulator (WebAssembly).
+#
+#   source /path/to/emsdk/emsdk_env.sh
+#   sim/build.sh            # → sim/out/index.html + pixelpets.{js,wasm}
+#   sim/serve.sh            # → http://localhost:8000
+#
+# Dependencies (M5GFX, M5Unified, ArduinoJson) are cloned into sim/.deps at
+# pinned tags. Set SDL2_SRC=/path/to/SDL (release-2.32.x checkout) to use a
+# local SDL2 instead of letting Emscripten download its port.
+set -euo pipefail
+
+SIM_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(dirname "$SIM_DIR")"
+DEPS="$SIM_DIR/.deps"
+OUT="$SIM_DIR/out"
+OBJ="$SIM_DIR/.obj"
+OPT="${OPT:--O2}"
+
+M5GFX_TAG=0.3.1
+M5UNIFIED_TAG=0.3.1
+ARDUINOJSON_TAG=v7.4.3
+
+fetch() {  # name url tag
+  if [ ! -d "$DEPS/$1" ]; then
+    git clone -q --depth 1 --branch "$3" "$2" "$DEPS/$1"
+  fi
+}
+mkdir -p "$DEPS" "$OUT" "$OBJ"
+fetch M5GFX       https://github.com/m5stack/M5GFX.git         "$M5GFX_TAG"
+fetch M5Unified   https://github.com/m5stack/M5Unified.git     "$M5UNIFIED_TAG"
+fetch ArduinoJson https://github.com/bblanchon/ArduinoJson.git "$ARDUINOJSON_TAG"
+
+if [ -n "${SDL2_SRC:-}" ]; then export EMCC_LOCAL_PORTS="sdl2=$SDL2_SRC"; fi
+
+COMMON=(
+  -std=gnu++17 "$OPT" -sUSE_SDL=2
+  -DTARGET_SIM=1 -DM5GFX_BOARD=board_M5StackCoreS3 -DM5GFX_SCALE=2
+  -Wno-deprecated-declarations
+  -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -DARDUINOJSON_ENABLE_ARDUINO_STREAM=0 -DARDUINOJSON_ENABLE_ARDUINO_PRINT=0
+  -I"$SIM_DIR/shim" -I"$ROOT/src"
+  -I"$DEPS/M5GFX/src" -I"$DEPS/M5Unified/src" -I"$DEPS/ArduinoJson/src"
+)
+
+SRCS=(
+  # firmware (same files the CoreS3 build compiles, minus network/camera/voice)
+  "$ROOT/src/main.cpp"
+  "$ROOT/src/face.cpp"
+  "$ROOT/src/pet_state.cpp"
+  "$ROOT/src/i18n.cpp"
+  "$ROOT/src/needs_logic.cpp"
+  "$ROOT/src/world.cpp"
+  "$ROOT/src/photo_store.cpp"
+  "$ROOT/src/screenshot.cpp"
+  "$ROOT/src/sounds/sounds.cpp"
+  # simulator glue
+  "$SIM_DIR/sim_main.cpp"
+  "$SIM_DIR/sim_platform.cpp"
+  "$SIM_DIR/sim_stubs.cpp"
+  # libraries
+  "$DEPS/M5Unified/src/M5Unified.cpp"
+)
+while IFS= read -r f; do SRCS+=("$f"); done < <(
+  find "$DEPS/M5GFX/src" -name '*.cpp' ! -name 'Panel_M5HDMI.cpp' | sort)
+
+# Compile in parallel; each object is rebuilt only when its source is newer.
+OBJS=()
+pids=()
+for src in "${SRCS[@]}"; do
+  obj="$OBJ/$(echo "${src#"$ROOT"/}" | tr '/.' '__').o"
+  OBJS+=("$obj")
+  if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ] || [ -n "${FORCE:-}" ]; then
+    em++ "${COMMON[@]}" -c "$src" -o "$obj" &
+    pids+=($!)
+    if [ "${#pids[@]}" -ge "$(nproc)" ]; then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi
+  fi
+done
+for p in "${pids[@]}"; do wait "$p"; done
+
+em++ "${COMMON[@]}" "${OBJS[@]}" -o "$OUT/pixelpets.js" \
+  -sASYNCIFY -sASYNCIFY_STACK_SIZE=65536 \
+  -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432 -sSTACK_SIZE=1048576 \
+  -sEXPORTED_RUNTIME_METHODS=UTF8ToString,stringToNewUTF8 \
+  -sENVIRONMENT=web
+
+cp "$SIM_DIR/web/index.html" "$OUT/index.html"
+echo "Built $OUT/index.html"

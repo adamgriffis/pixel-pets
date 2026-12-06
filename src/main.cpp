@@ -5535,7 +5535,7 @@ void setup() {
   M5.begin(cfg);
   Serial.println(F("[boot] BOOT 2 M5.begin OK"));
 
-  M5.Display.setRotation(1);
+  M5.Display.setRotation(TARGET_DISPLAY_ROTATION);
   M5.Display.fillScreen(TFT_BLACK);
   M5.Display.setBrightness(BRIGHTNESS_LEVELS[g_brightnessLevel]);
   Serial.println(F("[boot] BOOT 3 display ready"));
