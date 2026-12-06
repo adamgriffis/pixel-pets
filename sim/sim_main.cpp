@@ -89,6 +89,29 @@ SIM_EXPORT void sim_skip(int seconds) { if (seconds > 0) pets::skipTime((uint32_
 SIM_EXPORT void sim_grow_up() { pets::growUpNow(); }
 SIM_EXPORT const char* sim_owner() { return owner::name(); }
 SIM_EXPORT void sim_set_owner(const char* n) { owner::setName(n); }
+
+// Pointer input from the page (index.html), in fractions of the canvas:
+// fx, fy in 0..1; state 0 = move, 1 = down, 2 = up. The page computes the
+// position itself, so browsers that size or report the canvas differently
+// (Safari) still land the tap where the finger or mouse is.
+// SDL's own input entry points (SDL_mouse.c): they update the mouse state
+// that Panel_sdl reads and queue the matching event.
+extern "C" int SDL_SendMouseMotion(SDL_Window*, Uint32, int relative, int x, int y);
+extern "C" int SDL_SendMouseButton(SDL_Window*, Uint32, Uint8 state, Uint8 button);
+
+SIM_EXPORT void sim_pointer(double fx, double fy, int state) {
+  SDL_Window* win = SDL_GetWindowFromID(1);
+  if (!win) win = SDL_GetMouseFocus();
+  if (!win) return;
+  int w = 0, h = 0;
+  SDL_GetWindowSize(win, &w, &h);
+  if (fx < 0) fx = 0; if (fx > 1) fx = 1;
+  if (fy < 0) fy = 0; if (fy > 1) fy = 1;
+  const int x = (int)(fx * (w - 1) + 0.5), y = (int)(fy * (h - 1) + 0.5);
+  SDL_SendMouseMotion(win, 0, 0, x, y);
+  if (state == 1) SDL_SendMouseButton(win, 0, SDL_PRESSED, SDL_BUTTON_LEFT);
+  if (state == 2) SDL_SendMouseButton(win, 0, SDL_RELEASED, SDL_BUTTON_LEFT);
+}
 // The page writes an uploaded .pxpk to `path` first; this validates and installs it.
 SIM_EXPORT int sim_install_pack(const char* path) { return packs::installFromFile(path) ? 1 : 0; }
 SIM_EXPORT const char* sim_pack_error() { return packs::lastError(); }
