@@ -5609,6 +5609,42 @@ static void showCityGreeting() {
   }
 }
 
+#if TARGET_PIXEL_UI
+// Portrait splash: runs until the boot sync is done (at least 2.5 s, at most
+// 14 s), then greets the city if one is known.
+static void showPixelSplash() {
+  setPortrait(true);
+  const uint32_t start = millis();
+  constexpr uint32_t kMinMs = 3000, kMaxMs = 14000;
+  char status[48] = "WAKING UP...";
+  uint32_t doneAt = 0;
+  while (true) {
+    const uint32_t e = millis() - start;
+    bool ready = g_syncStage == SyncStage::Done;
+#if TARGET_HAS_LLM
+    ready = ready && g_voiceSetupDone;
+#endif
+    if (!doneAt && ((ready && e >= kMinMs) || e >= kMaxMs)) {
+      doneAt = e;
+      const WorldLocation& loc = worldLocation();
+      if (loc.valid && loc.city[0]) {
+        snprintf(status, sizeof status, "HELLO FROM %s!", loc.city);
+        for (char* q = status; *q; ++q) if (*q >= 'a' && *q <= 'z') *q -= 32;
+      } else {
+        snprintf(status, sizeof status, "READY!");
+      }
+    } else if (!doneAt && e > 2200) {
+      snprintf(status, sizeof status, "%s", g_syncStage == SyncStage::Done ? "ALMOST READY..." : "SETTING THE CLOCK...");
+    }
+    if (doneAt && e - doneAt > 1200) break;
+    const float progress = doneAt ? 1.0f : fminf((float)e / kMinMs, ready ? 1.0f : 0.8f);
+    pixel_app::drawSplash(g_portrait, e, progress, status);
+    g_portrait.pushSprite(0, 0);
+    delay(33);
+  }
+}
+#endif
+
 static void showStartscreen() {
   uint32_t start = millis();
   static const struct { int16_t x, y; uint8_t hueOffset; uint8_t size; } sparks[26] = {
@@ -6419,12 +6455,17 @@ void setup() {
 #endif  // TARGET_HAS_LLM
 
   // Splash screen — only reached if the lockout check let us through.
+#if TARGET_PIXEL_UI
+  showPixelSplash();
+#else
   showStartscreen();
+#endif
   Serial.println(F("[boot] BOOT 7 splash done"));
 
   // If the boot-sync task takes longer than the splash, keep polling here
-  // with a progress overlay until Done or hard timeout (12 s).
-  if (g_syncStage != SyncStage::Done) {
+  // with a progress overlay until Done or hard timeout (12 s). The pixel
+  // splash already waits for the sync itself.
+  if (!TARGET_PIXEL_UI && g_syncStage != SyncStage::Done) {
     uint32_t waitStart = millis();
     while (g_syncStage != SyncStage::Done && millis() - waitStart < 12000) {
       drawSyncProgressOverlay(g_canvas, (uint8_t)g_syncStage);
@@ -6515,7 +6556,10 @@ void setup() {
 #endif
 
   // Brief "Hello from <city>!" — shown only when ip-api gave us a city.
+  // The pixel splash already greets the city.
+#if !TARGET_PIXEL_UI
   showCityGreeting();
+#endif
 
   // Pet picker — runs after the splash on first boot.
   if (firstRun) {

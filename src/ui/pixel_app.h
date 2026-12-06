@@ -96,6 +96,9 @@ bool    busy(uint32_t now);      // an animation is running
 // A card the pet "tells" over the home scene; a tap closes it.
 void    showFact(const char* title, const char* text, uint32_t now);
 bool    factShowing(uint32_t now);
-bool    atHome();                // the home screen is showing, no panel open
+bool    atHome();
+// Boot splash: the pet's home scene, the wordmark dropping in and the pet
+// walking on. `progress` 0..1 fills the heart bar; `status` sits below it.
+void    drawSplash(M5Canvas& c, uint32_t elapsedMs, float progress, const char* status);                // the home screen is showing, no panel open
 
 }  // namespace pixel_app

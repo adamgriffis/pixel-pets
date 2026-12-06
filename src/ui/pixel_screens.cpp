@@ -355,4 +355,76 @@ Command touchTravel(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
   return {};
 }
 
+// ── Boot splash ───────────────────────────────────────────────────────────
+void drawSplash(M5Canvas& c, uint32_t e, float progress, const char* status) {
+  auto clamp01 = [](float t) { return t < 0 ? 0.0f : t > 1 ? 1.0f : t; };
+  auto easeOut = [&](float t) { t = clamp01(t); return 1 - (1 - t) * (1 - t); };
+  const uint32_t now = e;
+  pixel_art::drawScene(c, pixel_art::homeSceneFor(packs::activeId()), pixel_art::Tint::Day);
+
+  // Wordmark drops in with a little bounce.
+  const float d = clamp01(e / 650.0f);
+  const float bounce = d < 1 ? (1 - d) * (1 - d) * -140 + sinf(d * 3.14159f) * 8 : 0;
+  const int wy = 34 + (int)bounce;
+  setFont(c, true);
+  c.setTextDatum(top_center);
+  c.setTextSize(3);
+  const char* lines[2] = {"PIXEL", "PETS"};
+  for (int l = 0; l < 2; ++l) {
+    const int y = wy + l * 34;
+    for (int dx = -3; dx <= 3; dx += 3)
+      for (int dy = -3; dy <= 3; dy += 3) {
+        c.setTextColor(kInk);
+        c.drawString(lines[l], kW / 2 + dx, y + dy);
+      }
+    c.setTextColor(kInk);
+    c.drawString(lines[l], kW / 2 + 2, y + 5);
+    c.setTextColor(l == 0 ? kWhite : kHeart);
+    c.drawString(lines[l], kW / 2, y);
+  }
+  c.setTextSize(1);
+  c.setTextDatum(top_left);
+
+  // Twinkling sparkles around the wordmark.
+  static const int8_t sp[6][2] = {{-96, 4}, {92, 10}, {-84, 58}, {98, 62}, {-104, 32}, {100, 36}};
+  for (int i = 0; i < 6; ++i) {
+    if (e < 500 + i * 120) continue;
+    if (((e / 260) + i) % 3 == 0) continue;
+    pixel_art::drawItem(c, i % 2 ? Item::Sparkle : Item::Star, kW / 2 + sp[i][0], wy + 20 + sp[i][1], 1);
+  }
+
+  // The pet walks on, then hops and sends up hearts.
+  constexpr int kFeetY = 250;
+  if (packs::hasActivePet()) {
+    const uint32_t walkStart = 500, walkMs = 1300;
+    if (e < walkStart + walkMs) {
+      const float t = e < walkStart ? 0 : (e - walkStart) / (float)walkMs;
+      const int x = -50 + (int)((kW / 2 + 50) * easeOut(t));
+      drawPetAt(c, x, kFeetY, PetState::Walk, now, 2, false);
+    } else {
+      const uint32_t t = e - walkStart - walkMs;
+      const int hop = t < 1200 ? (int)(fabsf(sinf(t / 150.0f)) * 14) : 0;
+      drawPetAt(c, kW / 2, kFeetY - hop, PetState::Happy, now, 2, false);
+      for (int i = 0; i < 4; ++i) {
+        const uint32_t age = (t + i * 400) % 1600;
+        if (t < (uint32_t)i * 400) continue;
+        const int hx = kW / 2 + (i % 2 ? 46 : -46) + (int)(sinf(age / 200.0f + i) * 6);
+        pixel_art::drawItem(c, Item::Heart, hx, kFeetY - 120 - (int)(age / 25), 1);
+      }
+    }
+  }
+
+  // Loading hearts and a status line in the bottom strip.
+  c.fillRect(0, kH - 48, kW, 48, kBar);
+  c.drawFastHLine(0, kH - 48, kW, kInk);
+  const int n = 10, filled = (int)(clamp01(progress) * n + 0.5f);
+  for (int i = 0; i < n; ++i) {
+    const int x = kW / 2 - n * 11 + i * 22 + 6;
+    const bool on = i < filled;
+    const int pop = on && i == filled - 1 && (e / 120) % 2 ? -1 : 0;
+    icon(c, Icon::Heart, x, kH - 40 + pop, on ? kHeart : kTileDim, 2);
+  }
+  if (status && status[0]) label(c, status, kW / 2, kH - 10, middle_center, true);
+}
+
 }  // namespace pixel_app
