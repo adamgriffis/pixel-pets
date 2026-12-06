@@ -104,3 +104,10 @@ const char* availableVersion() { return ""; }
 bool        applyAvailable() { return false; }
 const char* lastError() { return "simulator"; }
 }  // namespace ota
+
+// ── Storage: Emscripten's in-memory FS; packs are preloaded at /fs/packs ───
+#include "storage.h"
+namespace storage {
+bool begin() { return true; }
+bool mounted() { return true; }
+}  // namespace storage

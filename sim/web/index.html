@@ -31,6 +31,13 @@
   button:focus-visible { outline: 3px solid #4f8cff; outline-offset: 2px }
   button.armed { background: #c8372d; color: #fff; border-color: #c8372d }
   #status { font-size: 14px; color: var(--muted) }
+  select { font: inherit; font-size: 16px; min-height: 44px; padding: 0 12px; border-radius: 10px;
+           border: 1px solid light-dark(#cfc9bf, #3c3f46); background: var(--btn); color: var(--ink); max-width: 100% }
+  label.file { display: inline-flex; align-items: center; cursor: pointer }
+  label.file input { position: absolute; width: 1px; height: 1px; opacity: 0 }
+  label.file span { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 10px;
+           border: 1px solid light-dark(#cfc9bf, #3c3f46); background: var(--btn); font-size: 15px }
+  label.file input:focus-visible + span { outline: 3px solid #4f8cff; outline-offset: 2px }
   .notes { color: var(--muted); font-size: 14px; text-align: center; max-width: 60ch; margin: 0 }
 </style>
 </head>
@@ -42,9 +49,12 @@
   </div></div>
   <div class="row">
     <span id="status">Loading…</span>
+    <select id="pet" aria-label="Pet"><option value="">Built-in bear / cat / dog</option></select>
+    <label class="file"><input id="pack" type="file" accept=".pxpk"><span>Add pet (.pxpk)</span></label>
     <button id="reset" type="button">Reset pet</button>
   </div>
   <p class="notes">Click or tap the screen as you would the touchscreen. The pet is saved in this browser.
+    The pet menu switches between the built-in animals and content packs; added .pxpk files last until you reload.
     This is the real CoreS3 firmware compiled to WebAssembly. Wi-Fi features run offline, and there is no sound yet.</p>
 </main>
 <script>
@@ -69,6 +79,44 @@
     setStatus: (t) => { statusEl.textContent = t ? t.replace(/\(\d+\/\d+\)/, '') : 'Running'; },
     onAbort: (r) => { statusEl.textContent = 'Stopped: ' + r; }
   };
+  const pet = document.getElementById('pet');
+  const pack = document.getElementById('pack');
+  const call = (fn, ret, types, args) => { try { return Module.ccall(fn, ret, types, args); } catch (e) { return null; } };
+  function refreshPets() {
+    const list = call('sim_list_pets', 'string', [], []);
+    if (list === null) return false;
+    const active = call('sim_active_pet', 'string', [], []) || '';
+    pet.length = 1;
+    for (const line of list.split('\n')) {
+      if (!line) continue;
+      const [id, name] = line.split('\t');
+      const o = document.createElement('option');
+      o.value = id; o.textContent = name;
+      pet.appendChild(o);
+    }
+    pet.value = active;
+    return true;
+  }
+  // Packs are scanned in the firmware's setup(); poll until they show up.
+  let tries = 0;
+  const wait = setInterval(() => { if ((refreshPets() && pet.length > 1) || ++tries > 40) clearInterval(wait); }, 500);
+  pet.addEventListener('focus', refreshPets);
+  pet.addEventListener('change', () => {
+    if (!call('sim_set_pet', 'number', ['string'], [pet.value])) {
+      statusEl.textContent = 'Could not load: ' + call('sim_pack_error', 'string', [], []);
+    }
+  });
+  pack.addEventListener('change', async () => {
+    const f = pack.files[0]; if (!f) return;
+    const path = '/fs/packs/upload.tmp';
+    Module.FS.writeFile(path, new Uint8Array(await f.arrayBuffer()));
+    if (call('sim_install_pack', 'number', ['string'], [path])) {
+      refreshPets(); statusEl.textContent = 'Added ' + f.name;
+    } else {
+      statusEl.textContent = 'Rejected: ' + call('sim_pack_error', 'string', [], []);
+    }
+    pack.value = '';
+  });
   const s = document.createElement('script');
   s.src = 'pixelpets.js'; s.async = true;
   s.onerror = () => { statusEl.textContent = 'Could not load pixelpets.js'; };

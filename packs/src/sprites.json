@@ -1,0 +1,40 @@
+{
+  "cell": 64,
+  "states": {
+    "idle": 4,
+    "happy": 2,
+    "hungry": 2,
+    "sleeping": 2,
+    "sick": 2
+  },
+  "pets": {
+    "gray_wolf": {
+      "name": "Gray wolf",
+      "sheet": "gray_wolf.png"
+    },
+    "red_wolf": {
+      "name": "Red wolf",
+      "sheet": "red_wolf.png"
+    },
+    "arctic_wolf": {
+      "name": "Arctic wolf",
+      "sheet": "arctic_wolf.png"
+    },
+    "leafcutter_ant": {
+      "name": "Leafcutter ant",
+      "sheet": "leafcutter_ant.png"
+    },
+    "garden_ant": {
+      "name": "Garden ant",
+      "sheet": "garden_ant.png"
+    },
+    "bearded_dragon": {
+      "name": "Bearded dragon",
+      "sheet": "bearded_dragon.png"
+    },
+    "sunset_dragon": {
+      "name": "Sunset dragon",
+      "sheet": "sunset_dragon.png"
+    }
+  }
+}

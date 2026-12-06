@@ -28,6 +28,7 @@
 #include "wifi_config.h"
 #include "world.h"
 #include "ota.h"
+#include "packs.h"
 
 #if TARGET_HAS_LLM
 // ─── Voice — System-Prompt ──────────────────────────────────────────────────
@@ -5611,6 +5612,9 @@ void setup() {
   //   1) honour the parental 30-min lockout if it's still active,
   //   2) apply the saved brightness/volume in time for the splash itself.
   Serial.println(F("[boot] BOOT 4 canvas + speaker ready"));
+
+  // Content packs (storage partition): pets installed over WiFi.
+  packs::begin();
 
   if (!loadPersisted(g_pet.persisted)) {
     g_pet.persisted.needs = { 60, 100, 100 };

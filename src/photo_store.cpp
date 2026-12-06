@@ -1,4 +1,5 @@
 #include "photo_store.h"
+#include "storage.h"
 
 #if TARGET_HAS_CAMERA
 
@@ -117,9 +118,8 @@ bool ensureReadBuf(size_t need) {
 
 bool begin() {
     if (g_mounted) return true;
-    // formatOnFail=true → leere Partition wird beim ersten Boot mit dem
-    // neuen Layout automatisch formatiert.
-    if (!LittleFS.begin(true, "/photos", 5, "photos")) {
+    // Shared LittleFS partition (see storage.h); formats itself on first boot.
+    if (!storage::begin()) {
         Serial.println(F("[photo_store] LittleFS mount failed"));
         return false;
     }

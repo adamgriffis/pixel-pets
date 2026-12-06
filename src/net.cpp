@@ -20,6 +20,7 @@
 
 #include "target_caps.h"
 #include "ota.h"
+#include "packs_web.h"
 
 // Forward declaration for the file-static friendsSendPacket so the
 // non-blocking burst helpers in the anonymous namespace below can call
@@ -1690,6 +1691,7 @@ static String parentRenderHtml() {
           : F("Change applies the next time the pet is touched. "
               "Page refreshes every 10 s.");
   h += F("</p></form>");
+  h += packs_web::parentPageSection(de);
   h += ota::parentPageSection(de);
   h += F("</body></html>");
   return h;
@@ -1726,6 +1728,7 @@ static void parentStart() {
   g_parentWeb.on("/",     HTTP_GET,  parentHandleRoot);
   g_parentWeb.on("/save", HTTP_POST, parentHandleSave);
   ota::registerRoutes(g_parentWeb);
+  packs_web::registerRoutes(g_parentWeb);
   g_parentWeb.onNotFound(parentHandleRoot);
   g_parentWeb.begin();
 

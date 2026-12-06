@@ -53,6 +53,7 @@ SRCS=(
   "$ROOT/src/photo_store.cpp"
   "$ROOT/src/screenshot.cpp"
   "$ROOT/src/sounds/sounds.cpp"
+  "$ROOT/src/packs.cpp"
   # simulator glue
   "$SIM_DIR/sim_main.cpp"
   "$SIM_DIR/sim_platform.cpp"
@@ -77,10 +78,15 @@ for src in "${SRCS[@]}"; do
 done
 for p in "${pids[@]}"; do wait "$p"; done
 
+# Content packs from packs/src, embedded into the in-memory FS at /fs/packs.
+rm -rf "$OBJ/packs"
+python3 "$ROOT/tools/make_pack.py" "$ROOT/packs/src/sprites.json" -o "$OBJ/packs" >/dev/null
+
 em++ "${COMMON[@]}" "${OBJS[@]}" -o "$OUT/pixelpets.js" \
+  --embed-file "$OBJ/packs@/fs/packs" \
   -sASYNCIFY -sASYNCIFY_STACK_SIZE=65536 \
   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432 -sSTACK_SIZE=1048576 \
-  -sEXPORTED_RUNTIME_METHODS=UTF8ToString,stringToNewUTF8 \
+  -sEXPORTED_RUNTIME_METHODS=UTF8ToString,stringToNewUTF8,ccall,FS -sFORCE_FILESYSTEM=1 \
   -sENVIRONMENT=web
 
 cp "$SIM_DIR/web/index.html" "$OUT/index.html"
