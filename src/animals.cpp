@@ -129,22 +129,24 @@ bool playCall(const char* speciesId) {
     g_callId[sizeof g_callId - 1] = 0;
     char p[80];
     pathFor(p, sizeof p, speciesId, "wav");
-    struct stat st;
-    if (stat(p, &st) == 0 && st.st_size > 44 && st.st_size < 200000) {
+    // Open once and size the open file, so it can't change in between.
+    FILE* f = fopen(p, "rb");
+    long size = -1;
+    if (f && fseek(f, 0, SEEK_END) == 0) size = ftell(f);
+    if (f && size > 44 && size < 200000 && fseek(f, 0, SEEK_SET) == 0) {
 #if defined(ESP_PLATFORM)
-      g_call = (uint8_t*)heap_caps_malloc(st.st_size, MALLOC_CAP_SPIRAM);
+      g_call = (uint8_t*)heap_caps_malloc((size_t)size, MALLOC_CAP_SPIRAM);
 #else
-      g_call = (uint8_t*)malloc(st.st_size);
+      g_call = (uint8_t*)malloc((size_t)size);
 #endif
-      FILE* f = g_call ? fopen(p, "rb") : nullptr;
-      if (f && fread(g_call, 1, st.st_size, f) == (size_t)st.st_size) {
-        g_callLen = st.st_size;
+      if (g_call && fread(g_call, 1, (size_t)size, f) == (size_t)size) {
+        g_callLen = (size_t)size;
       } else {
         free(g_call);
         g_call = nullptr;
       }
-      if (f) fclose(f);
     }
+    if (f) fclose(f);
   }
   if (!g_call) return false;
   M5.Speaker.playWav(g_call, g_callLen, 1, -1, true);

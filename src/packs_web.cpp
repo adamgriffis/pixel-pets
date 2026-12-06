@@ -1,4 +1,6 @@
 #include "packs_web.h"
+#include <fcntl.h>
+#include <unistd.h>
 
 #if TARGET_HAS_WIFI
 #include <WebServer.h>
@@ -75,7 +77,12 @@ void handleUploadChunk() {
       if (g_upload) fclose(g_upload);
       g_uploadBytes = 0;
       g_uploadTooBig = false;
-      g_upload = storage::begin() ? fopen(tmpPath().c_str(), "wb") : nullptr;
+      g_upload = nullptr;
+      if (storage::begin()) {
+        const int fd = open(tmpPath().c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) g_upload = fdopen(fd, "wb");
+        if (fd >= 0 && !g_upload) close(fd);
+      }
       break;
     case UPLOAD_FILE_WRITE:
       g_uploadBytes += up.currentSize;

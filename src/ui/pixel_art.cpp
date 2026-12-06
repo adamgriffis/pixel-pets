@@ -86,7 +86,9 @@ bool decode(const char* id, Tint tint) {
   if (!sf.open(id)) return false;
   if (!g_buf || g_w != sf.w || g_h != sf.h) {
     free(g_buf);
-    g_buf = (uint16_t*)allocBig((size_t)sf.w * sf.h * 2);
+    const size_t px = (size_t)sf.w * sf.h;
+    if (px > 480u * 480u) return false;
+    g_buf = (uint16_t*)allocBig(px * 2);
     if (!g_buf) return false;
     g_w = sf.w; g_h = sf.h;
   }
