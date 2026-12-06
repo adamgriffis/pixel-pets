@@ -43,18 +43,16 @@ static int tapFilter(void*, SDL_Event* e) {
 // as the address bar moves) shrank it to the page's CSS size. The picture
 // then sat in a black border and Panel_sdl, which maps a tap across the
 // whole window, put taps in the wrong place: MENU landed above the bar.
-static int g_winW = 0, g_winH = 0;
+// 240x320 portrait at M5GFX_SCALE (the size Panel_sdl creates).
+static constexpr int kWinW = 240 * M5GFX_SCALE, kWinH = 320 * M5GFX_SCALE;
 static void keepWindowSize() {
+  static bool fixed = false;
   SDL_Window* win = SDL_GetWindowFromID(1);
   if (!win) return;
+  if (!fixed) { fixed = true; SDL_SetWindowResizable(win, SDL_FALSE); }
   int w = 0, h = 0;
   SDL_GetWindowSize(win, &w, &h);
-  if (!g_winW) {
-    g_winW = w; g_winH = h;
-    SDL_SetWindowResizable(win, SDL_FALSE);
-    return;
-  }
-  if (w != g_winW || h != g_winH) SDL_SetWindowSize(win, g_winW, g_winH);
+  if (w != kWinW || h != kWinH) SDL_SetWindowSize(win, kWinW, kWinH);
 }
 
 void sim_pump() {
@@ -72,6 +70,10 @@ int main(int, char**) {
   // Software rendering: the 320x240 frame is tiny, and it keeps the page
   // working in browsers or frames where WebGL is unavailable.
   SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
+  // One canvas pixel per window pixel on every screen. With high-DPI on,
+  // a Retina Mac or iPhone got a 2-3x bigger canvas: the picture sat small
+  // in the middle and taps were mapped as if it filled the canvas.
+  SDL_SetHint(SDL_HINT_VIDEO_HIGHDPI_DISABLED, "1");
   lgfx::Panel_sdl::setup();
   SDL_SetEventFilter(tapFilter, nullptr);
   setup();

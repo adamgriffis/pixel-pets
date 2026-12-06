@@ -4671,7 +4671,10 @@ static pixel_app::View pixelView(uint32_t now) {
   v.phase    = currentPhase();
   Face f = g_pet.face;
   if ((int32_t)(g_pet.flashUntilMs - now) > 0) f = g_pet.flashFace;
-  v.sleeping = (f == Face::Sleeping || f == Face::Sleepy);
+  // Only real sleep (bed, very low energy, night) puts the pet to bed. Being
+  // a bit sleepy after a short idle used to look like sleep too, so the pet
+  // seemed to nod off every 45 seconds and refused food and play.
+  v.sleeping = (f == Face::Sleeping);
   v.sick     = isDirty() && v.needs.happiness < 30;
   v.bedtime  = g_pet.shutdownAnnouncedAtMs != 0;
   int hh = -1, mm = 0;
@@ -4797,7 +4800,7 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
   using pixel_app::Anim;
   using pixel_art::Item;
   const Needs& n = g_pet.persisted.needs;
-  const bool asleep = g_pet.face == Face::Sleeping || g_pet.face == Face::Sleepy;
+  const bool asleep = g_pet.face == Face::Sleeping;
   switch (c.cmd) {
     case Cmd::None: break;
     case Cmd::Greet:

@@ -115,6 +115,9 @@ em++ "${COMMON[@]}" "${OBJS[@]}" -o "$OUT/pixelpets.js" \
   -sENVIRONMENT=web
 
 # Cache-busting: a fresh query string on the js and wasm for each build.
-BUILD_ID="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)-$(date +%s)"
-sed "s/__BUILD__/$BUILD_ID/g" "$SIM_DIR/web/index.html" > "$OUT/index.html"
+REV="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)"
+git -C "$ROOT" diff --quiet HEAD -- 2>/dev/null || REV="$REV+"
+BUILD_ID="$REV-$(date +%s)"
+BUILT_AT="$(date -u '+%Y-%m-%d %H:%M UTC')"
+sed -e "s/__BUILD__/$BUILD_ID/g" -e "s/__VERSION__/$REV, built $BUILT_AT/g" "$SIM_DIR/web/index.html" > "$OUT/index.html"
 echo "Built $OUT/index.html"
