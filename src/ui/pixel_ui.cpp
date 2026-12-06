@@ -93,14 +93,24 @@ void loadIconAtlas(IconAtlas& a) {
             h[5] == a.edge && h[6] > 0 && h[6] <= 32 && h[7] > 0 &&
             fread(names, 16, h[6], f) == h[6] && fread(raw, 1, 2u * h[7], f) == 2u * h[7];
   for (int i = 0; ok && i < h[7]; ++i) a.pal[i + 1] = (uint16_t)(raw[2 * i] | (raw[2 * i + 1] << 8));
+  // One slot per Icon, sized from the code, never from the file.
   const size_t cell = (size_t)a.edge * a.edge;
-  uint8_t* buf = ok ? (uint8_t*)malloc(cell * h[6]) : nullptr;
-  ok = buf && fread(buf, cell, h[6], f) == h[6];
+  uint8_t* buf = ok ? (uint8_t*)calloc(kIconCount, cell) : nullptr;
+  uint8_t* tmp = ok ? (uint8_t*)malloc(cell) : nullptr;
+  ok = buf && tmp;
+  bool slot[kIconCount] = {};
+  for (int j = 0; ok && j < h[6]; ++j) {
+    ok = fread(tmp, 1, cell, f) == cell;
+    for (int k = 0; ok && k < kIconCount; ++k)
+      if (kIconNames[k] && strncmp(names[j], kIconNames[k], 16) == 0) {
+        memcpy(buf + k * cell, tmp, cell);
+        slot[k] = true;
+      }
+  }
   fclose(f);
+  free(tmp);
   if (!ok) { free(buf); return; }
-  for (int j = 0; j < h[6]; ++j)
-    for (int k = 0; k < kIconCount; ++k)
-      if (kIconNames[k] && strncmp(names[j], kIconNames[k], 16) == 0) a.px[k] = buf + j * cell;
+  for (int k = 0; k < kIconCount; ++k) a.px[k] = slot[k] ? buf + k * cell : nullptr;
 }
 
 void drawAtlasCell(M5Canvas& c, const IconAtlas& a, const uint8_t* px, int x, int y, uint16_t col, int s) {
