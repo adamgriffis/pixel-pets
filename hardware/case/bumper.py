@@ -1,19 +1,26 @@
 #!/usr/bin/env python3
-"""Square TPU bumper for the M5Stack CoreS3 Lite (pet device).
+"""Square TPU bumper for the M5Stack CoreS3 (pet device).
 
-Builds bumper.stl from measurements taken off M5Stack's official model
-(M5_Hardware/Products/K128-Lite_CoreS3-Lite/Structures/CoreS3-Lite.stl).
+Default model "cores3": the full CoreS3 with its DinBase fitted. The DinBase
+holds the 500 mAh battery, so it stays on; its four mounting ears are
+pushed in. Model "lite": the CoreS3 Lite (built-in battery, magnetic back).
+
+Measurements come from M5Stack's official models in M5_Hardware/Products/:
+K128_CoreS3/Structures/CoreS3.stl and
+K128-Lite_CoreS3-Lite/Structures/CoreS3-Lite.stl.
 
 Device frame used below (same axes as M5Stack's model):
   x  left/right edge of the 54 mm square   (+x = speaker grille side)
   z  the other edge of the square           (+z = microSD side, -z = reset)
-  y  thickness: back cover at y=-5.3, screen glass at y=+11.2
+  y  thickness: screen glass at y=+11.2; back at y=-20.3 (CoreS3 with
+     DinBase) or y=-5.3 (Lite)
 In portrait use, +x (speaker, lanyard loop) is the TOP and -x
 (USB-C, power button, Grove port) is the BOTTOM.
 
 The STL is written with the back plate on the print bed (Z up = screen).
 
-Usage:  python3 hardware/case/bumper.py [--out DIR] [--check DEVICE.stl]
+Usage:  python3 hardware/case/bumper.py [--model cores3|lite] [--out DIR]
+                                         [--check M5STACK_MODEL.stl]
 Needs:  pip install manifold3d numpy  (trimesh only for --check)
 """
 import argparse
@@ -25,7 +32,9 @@ from manifold3d import CrossSection, JoinType, Manifold
 # ---- device (from the M5Stack model) ------------------------------------
 DEV_HALF = 27.0          # 54 x 54 mm
 DEV_R = 5.3              # corner radius seen from the front
-DEV_Y0, DEV_Y1 = -5.3, 11.2   # back cover .. glass (16.5 mm)
+DEV_Y1 = 11.2            # glass
+BACKS = {"cores3": -20.3, "lite": -5.3}   # back face of each model
+DEV_Y0 = BACKS["cores3"]
 GLASS_HALF = 25.5        # glass opening inside the frame rim
 
 # ---- case parameters -----------------------------------------------------
@@ -42,9 +51,16 @@ CORNER_AT = 25.2
 EDGE = 1.0               # chamfer on outer top and bottom edges
 LOOP_W, LOOP_LEN, LOOP_T, LOOP_HOLE = 9.0, 7.5, 4.0, 3.6
 
+MODEL = "cores3"
 Y_BOT = DEV_Y0 - BACK
 Y_TOP = DEV_Y1 + LIP_H
 SEG = 96
+
+
+def configure(model):
+    global MODEL, DEV_Y0, Y_BOT
+    MODEL, DEV_Y0 = model, BACKS[model]
+    Y_BOT = DEV_Y0 - BACK
 
 
 def rsq(half, r):
@@ -126,6 +142,9 @@ def build():
         side_cut("+z", 4.4, 8.6, -2.9, 5.0),      # mic / sensor holes
         side_cut("-z", -9.7, -2.3, -2.8, 4.0, 3.2),  # reset button
     ]
+    if MODEL == "cores3":
+        # the DinBase's DIN-rail latch stands 4 mm proud of the -z side
+        cuts.append(side_cut("-z", -9.6, 9.6, -20.4, -16.2, 1.0))
     case = body - cav - front - lead - back_win
     for c in cuts:
         case = case - c
@@ -142,7 +161,7 @@ def save_stl(m, path):
     v = np.asarray(mesh.vert_properties)[:, :3]
     t = np.asarray(mesh.tri_verts)
     with open(path, "wb") as f:
-        f.write(b"CoreS3 Lite square TPU bumper".ljust(80, b" "))
+        f.write(f"CoreS3 square TPU bumper ({MODEL})".encode().ljust(80, b" "))
         f.write(np.uint32(len(t)).tobytes())
         for a, b, c in t:
             n = np.cross(v[b] - v[a], v[c] - v[a])
@@ -153,12 +172,14 @@ def save_stl(m, path):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--model", choices=sorted(BACKS), default="cores3")
     ap.add_argument("--out", default=os.path.dirname(os.path.abspath(__file__)))
     ap.add_argument("--check", help="M5Stack CoreS3-Lite.stl to test the fit against")
     a = ap.parse_args()
+    configure(a.model)
     case = build()
     printed = to_print_frame(case)
-    path = os.path.join(a.out, "bumper.stl")
+    path = os.path.join(a.out, "bumper.stl" if a.model == "cores3" else f"bumper-{a.model}.stl")
     save_stl(printed, path)
     bb = printed.bounding_box()
     print(f"wrote {path}: {bb[3]-bb[0]:.1f} x {bb[4]-bb[1]:.1f} x {bb[5]-bb[2]:.1f} mm, "
@@ -167,7 +188,11 @@ def main():
     if a.check:
         import trimesh
         dev = trimesh.load(a.check)
-        parts = [p for p in dev.split(only_watertight=False) if p.bounds[0][2] > -30]
+        # keep the assembled unit at the origin; skip exploded copies and the
+        # DinBase mounting ears (they slide in before the case goes on)
+        parts = [p for p in dev.split(only_watertight=False)
+                 if p.bounds[0][0] > -28 and p.bounds[1][0] < 28
+                 and p.bounds[0][2] > -32 and p.bounds[1][2] < 30]
         # M5Stack model is (x, y, z); this script works in (x, z, y)
         for p in parts:
             v = np.asarray(p.vertices)[:, [0, 2, 1]]

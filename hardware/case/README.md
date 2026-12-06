@@ -1,15 +1,19 @@
-# Square TPU bumper for the CoreS3 Lite
+# Square TPU bumper for the CoreS3
 
 ![Bumper renders](preview.png)
 
-`bumper.stl` is a soft bumper for the M5Stack **CoreS3 Lite** (54 × 54 × 16.5 mm).
-It does not fit the full CoreS3, which has a different back.
+`bumper.stl` is a soft bumper for the full M5Stack **CoreS3** with its **DinBase** fitted
+(54 × 54 × 31.5 mm). The DinBase holds the 500 mAh battery, so it must stay on.
+Push its four mounting ears in before you fit the case.
+
+`bumper-lite.stl` is the same bumper for the CoreS3 Lite (54 × 54 × 16.5 mm).
+The two are not interchangeable.
 
 | | |
 |---|---|
-| Outside size | 59.4 × 59.4 × 19.7 mm, plus a 7.5 mm lanyard loop |
+| Outside size | 59.4 × 59.4 × 34.7 mm (Lite: 19.7 mm thick), plus a 7.5 mm lanyard loop |
 | Material | TPU, 95A or softer (85A–90A feels more like silicone) |
-| Weight | about 15 g solid; less at normal infill |
+| Weight | about 26 g solid (Lite: 15 g); less at normal infill |
 | Print | back plate on the bed, no supports, 100% infill or 4+ walls |
 
 ## What it covers
@@ -17,7 +21,8 @@ It does not fit the full CoreS3, which has a different back.
 - Side walls are 2.4 mm. The corners have extra bumpers.
 - A 1.6 mm lip stands above the glass, so a face-down drop lands on the lip.
 - The lip covers only the frame rim, so the whole glass and the front camera stay clear.
-- The back has a large window. The magnet still works, and the case is easier to stretch on.
+- The back has a large window, so the case is easier to stretch on (and the Lite's magnet still works).
+- On the CoreS3, a slot lets the DinBase's DIN-rail latch through. The DinBase's power terminals stay covered.
 - Open cutouts for USB-C (wide enough for a cable plug), the power button,
   the Grove port, the speaker grille, the microSD slot, the mic holes and the reset button.
 - The lanyard loop is on the speaker edge. In portrait, that edge is the top,
@@ -28,14 +33,16 @@ It does not fit the full CoreS3, which has a different back.
 
 ```
 pip install manifold3d numpy trimesh networkx
-python3 hardware/case/bumper.py                     # writes bumper.stl
-python3 hardware/case/bumper.py --check CoreS3-Lite.stl   # fit test against M5Stack's model
+python3 hardware/case/bumper.py                              # CoreS3 + DinBase -> bumper.stl
+python3 hardware/case/bumper.py --check CoreS3.stl           # fit test against M5Stack's model
+python3 hardware/case/bumper.py --model lite                 # CoreS3 Lite -> bumper-lite.stl
 ```
 
 The numbers at the top of `bumper.py` set the fit, wall, lip and loop.
 If the first print is loose, lower `FIT`. If it is too tight to stretch on, raise `FIT`
 or reduce `LIP_HALF`.
-Port positions come from M5Stack's model:
+Port positions come from M5Stack's models:
+<https://github.com/m5stack/M5_Hardware/tree/master/Products/K128_CoreS3/Structures> and
 <https://github.com/m5stack/M5_Hardware/tree/master/Products/K128-Lite_CoreS3-Lite/Structures>
 
 ## Ordering
