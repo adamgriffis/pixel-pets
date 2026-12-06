@@ -3,6 +3,7 @@
 // the firmware's blocking animations work unchanged.
 #include <Arduino.h>
 #include <M5Unified.h>
+#include "owner.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
@@ -10,7 +11,40 @@
 void setup();
 void loop();
 
+// Quick taps: a browser click often delivers mouse-down and mouse-up in the
+// same frame, so the firmware never sees the screen as touched. Hold back
+// any button-up that comes less than kMinTapMs after its button-down and
+// release it later, so every tap lasts long enough for M5.Touch to see it.
+static constexpr uint32_t kMinTapMs = 120;
+static uint32_t  g_downMs = 0;
+static bool      g_upHeld = false;
+static bool      g_replaying = false;
+static SDL_Event g_heldUp;
+
+static int tapFilter(void*, SDL_Event* e) {
+  if (g_replaying) return 1;
+  if (e->type == SDL_MOUSEBUTTONDOWN && e->button.button == SDL_BUTTON_LEFT) {
+    g_downMs = SDL_GetTicks();
+    g_upHeld = false;
+  } else if (e->type == SDL_MOUSEBUTTONUP && e->button.button == SDL_BUTTON_LEFT) {
+    if (SDL_GetTicks() - g_downMs < kMinTapMs) {
+      g_heldUp = *e;
+      g_upHeld = true;
+      return 0;  // dropped for now, replayed by sim_pump
+    }
+  } else if (e->type == SDL_MOUSEMOTION && g_upHeld) {
+    return 0;    // keep the touch point where the tap landed
+  }
+  return 1;
+}
+
 void sim_pump() {
+  if (g_upHeld && SDL_GetTicks() - g_downMs >= kMinTapMs) {
+    g_upHeld = false;
+    g_replaying = true;
+    SDL_PushEvent(&g_heldUp);
+    g_replaying = false;
+  }
   lgfx::Panel_sdl::loop();
 }
 
@@ -19,6 +53,7 @@ int main(int, char**) {
   // working in browsers or frames where WebGL is unavailable.
   SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
   lgfx::Panel_sdl::setup();
+  SDL_SetEventFilter(tapFilter, nullptr);
   setup();
   for (;;) {
     loop();
@@ -48,6 +83,12 @@ SIM_EXPORT const char* sim_list_pets() {
 }
 SIM_EXPORT const char* sim_active_pet() { return packs::activeId(); }
 SIM_EXPORT int sim_set_pet(const char* id) { return packs::setActive(id) ? 1 : 0; }
+// "Skip ahead" buttons: move the pets' clock forward.
+#include "pets.h"
+SIM_EXPORT void sim_skip(int seconds) { if (seconds > 0) pets::skipTime((uint32_t)seconds); }
+SIM_EXPORT void sim_grow_up() { pets::growUpNow(); }
+SIM_EXPORT const char* sim_owner() { return owner::name(); }
+SIM_EXPORT void sim_set_owner(const char* n) { owner::setName(n); }
 // The page writes an uploaded .pxpk to `path` first; this validates and installs it.
 SIM_EXPORT int sim_install_pack(const char* path) { return packs::installFromFile(path) ? 1 : 0; }
 SIM_EXPORT const char* sim_pack_error() { return packs::lastError(); }

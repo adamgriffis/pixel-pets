@@ -17,13 +17,13 @@
   * { box-sizing: border-box; min-width: 0 }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
          background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { width: min(100%, 700px); display: grid; gap: 18px; justify-items: center }
+  main { width: min(100%, 440px); display: grid; gap: 18px; justify-items: center }
   h1 { font-size: 22px; line-height: 1.1; margin: 0; font-weight: 650 }
   .device { width: 100%; background: linear-gradient(160deg, #3a3d43, var(--shell) 40%, #222428);
             border-radius: clamp(18px, 4vw, 34px); padding: clamp(14px, 3.6vw, 30px) clamp(14px, 3.6vw, 30px) clamp(22px, 5vw, 44px);
             box-shadow: 0 18px 50px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.12), inset 0 0 0 2px #45484f; }
   .glass { border-radius: 8px; padding: 6px; background: #0b0c0e; box-shadow: inset 0 0 0 1px #000 }
-  canvas { display: block; width: 100%; aspect-ratio: 4 / 3; height: auto; border-radius: 3px;
+  canvas { display: block; width: 100%; height: auto; border-radius: 3px;
            background: #000; touch-action: none; image-rendering: pixelated; cursor: pointer }
   .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: center }
   button { font: inherit; font-size: 15px; min-height: 44px; padding: 0 16px; border-radius: 10px; cursor: pointer;
@@ -45,16 +45,19 @@
 <main>
   <h1>Pixel Pets simulator</h1>
   <div class="device"><div class="glass">
-    <canvas id="canvas" width="640" height="480" oncontextmenu="event.preventDefault()" tabindex="-1" aria-label="Pet screen"></canvas>
+    <canvas id="canvas" width="480" height="640" oncontextmenu="event.preventDefault()" tabindex="-1" aria-label="Pet screen"></canvas>
   </div></div>
   <div class="row">
     <span id="status">Loading…</span>
-    <select id="pet" aria-label="Pet"><option value="">Built-in bear / cat / dog</option></select>
+    <button id="skip6h" type="button" title="Moves the pets' clock forward">Skip 6 hours</button>
+    <label>Owner <input id="owner" maxlength="15" size="8" placeholder="Name" title="The kid's name the pets use"></label>
+    <button id="growup" type="button" title="The pet that's out grows up (unlocks its album card)">Grow up now</button>
     <label class="file"><input id="pack" type="file" accept=".pxpk"><span>Add pet (.pxpk)</span></label>
-    <button id="reset" type="button">Reset pet</button>
+    <button id="reset" type="button">Reset pets</button>
   </div>
-  <p class="notes">Click or tap the screen as you would the touchscreen. The pet is saved in this browser.
-    The pet menu switches between the built-in animals and content packs; added .pxpk files last until you reload.
+  <p class="notes">Click or tap the screen as you would the touchscreen; in the game, hold and drag to move.
+    The pets are saved in this browser. Added .pxpk files last until you reload.
+    Hold a finger (or the mouse) on the egg and rub it for under a minute to hatch it. Skip 6 hours moves the pets' clock forward, so you can watch a baby grow up without waiting days.
     This is the real CoreS3 firmware compiled to WebAssembly. Wi-Fi features run offline, and there is no sound yet.</p>
 </main>
 <script>
@@ -64,9 +67,9 @@
   let armTimer = 0;
   reset.addEventListener('click', () => {
     if (!reset.classList.contains('armed')) {
-      reset.classList.add('armed'); reset.textContent = 'Tap again to erase the pet';
+      reset.classList.add('armed'); reset.textContent = 'Tap again to erase all pets';
       clearTimeout(armTimer);
-      armTimer = setTimeout(() => { reset.classList.remove('armed'); reset.textContent = 'Reset pet'; }, 4000);
+      armTimer = setTimeout(() => { reset.classList.remove('armed'); reset.textContent = 'Reset pets'; }, 4000);
       return;
     }
     try { localStorage.removeItem('pixelpets.nvs'); } catch (e) {}
@@ -79,39 +82,41 @@
     setStatus: (t) => { statusEl.textContent = t ? t.replace(/\(\d+\/\d+\)/, '') : 'Running'; },
     onAbort: (r) => { statusEl.textContent = 'Stopped: ' + r; }
   };
-  const pet = document.getElementById('pet');
+  // Touchscreens: SDL reads the pointer position from its mouse state, which
+  // a touch doesn't move first, so a tap landed where the previous tap was
+  // (a tap on MENU tickled the pet). Turn each touch into mouse events at the
+  // touch point, and keep SDL's own touch handling out of the way.
+  (() => {
+    const cv = document.getElementById('canvas');
+    const send = (type, t) => cv.dispatchEvent(new MouseEvent(type, {
+      bubbles: true, cancelable: true, view: window, button: 0, buttons: type === 'mouseup' ? 0 : 1,
+      clientX: t.clientX, clientY: t.clientY, screenX: t.screenX, screenY: t.screenY }));
+    const on = (name, fn) => window.addEventListener(name, (e) => {
+      if (e.target !== cv) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      fn(e.changedTouches[0]);
+    }, { capture: true, passive: false });
+    on('touchstart', (t) => { send('mousemove', t); send('mousedown', t); });
+    on('touchmove', (t) => send('mousemove', t));
+    on('touchend', (t) => { send('mousemove', t); send('mouseup', t); });
+    on('touchcancel', (t) => send('mouseup', t));
+  })();
   const pack = document.getElementById('pack');
   const call = (fn, ret, types, args) => { try { return Module.ccall(fn, ret, types, args); } catch (e) { return null; } };
-  function refreshPets() {
-    const list = call('sim_list_pets', 'string', [], []);
-    if (list === null) return false;
-    const active = call('sim_active_pet', 'string', [], []) || '';
-    pet.length = 1;
-    for (const line of list.split('\n')) {
-      if (!line) continue;
-      const [id, name] = line.split('\t');
-      const o = document.createElement('option');
-      o.value = id; o.textContent = name;
-      pet.appendChild(o);
-    }
-    pet.value = active;
-    return true;
-  }
-  // Packs are scanned in the firmware's setup(); poll until they show up.
-  let tries = 0;
-  const wait = setInterval(() => { if ((refreshPets() && pet.length > 1) || ++tries > 40) clearInterval(wait); }, 500);
-  pet.addEventListener('focus', refreshPets);
-  pet.addEventListener('change', () => {
-    if (!call('sim_set_pet', 'number', ['string'], [pet.value])) {
-      statusEl.textContent = 'Could not load: ' + call('sim_pack_error', 'string', [], []);
-    }
-  });
+  const skip = (sec, label) => { call('sim_skip', null, ['number'], [sec]); statusEl.textContent = 'Skipped ' + label; };
+  document.getElementById('skip6h').addEventListener('click', () => skip(6 * 3600, '6 hours'));
+  const ownerEl = document.getElementById('owner');
+  const fillOwner = () => { const n = call('sim_owner', 'string', [], []); if (n === null) return setTimeout(fillOwner, 500); ownerEl.value = n; };
+  setTimeout(fillOwner, 1500);
+  ownerEl.addEventListener('change', () => { call('sim_set_owner', null, ['string'], [ownerEl.value]); ownerEl.value = call('sim_owner', 'string', [], []) || ''; statusEl.textContent = 'Owner saved'; });
+  document.getElementById('growup').addEventListener('click', () => { call('sim_grow_up', null, [], []); statusEl.textContent = 'Growing up...'; });
   pack.addEventListener('change', async () => {
     const f = pack.files[0]; if (!f) return;
     const path = '/fs/packs/upload.tmp';
     Module.FS.writeFile(path, new Uint8Array(await f.arrayBuffer()));
     if (call('sim_install_pack', 'number', ['string'], [path])) {
-      refreshPets(); statusEl.textContent = 'Added ' + f.name;
+      statusEl.textContent = 'Added ' + f.name;
     } else {
       statusEl.textContent = 'Rejected: ' + call('sim_pack_error', 'string', [], []);
     }

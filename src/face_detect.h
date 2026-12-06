@@ -48,4 +48,9 @@ void releaseFrame(const FrameView& fv);
 // Returns true on success.
 bool captureJpeg(uint8_t** out_data, size_t* out_len);
 
+// Encodes an RGB565 image (host endianness, like FrameView) to JPEG.
+// out_data is heap-allocated; the caller frees it.
+bool encodeJpeg(const uint16_t* rgb565, int width, int height,
+                uint8_t** out_data, size_t* out_len);
+
 }   // namespace face_detect

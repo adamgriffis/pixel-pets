@@ -18,7 +18,8 @@ SimESP ESP;
 SimWiFi WiFi;
 
 static const auto kBoot = std::chrono::steady_clock::now();
-static std::mt19937 g_rng(0xC0FFEE);
+// Seeded from the clock so each visit rolls new names and skins.
+static std::mt19937 g_rng((uint32_t)std::chrono::system_clock::now().time_since_epoch().count());
 
 uint32_t millis() {
   return (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(
