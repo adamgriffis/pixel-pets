@@ -1,11 +1,52 @@
 {
-  "size": [240, 320],
+  "size": [
+    240,
+    320
+  ],
   "scenes": {
-    "meadow":       {"name": "Meadow",  "file": "meadow.png"},
-    "meadow_night": {"name": "Meadow",  "file": "meadow_night.png"},
-    "garden":       {"name": "Garden",  "file": "garden.png"},
-    "desert":       {"name": "Desert",  "file": "desert.png"},
-    "pond":         {"name": "Pond",    "file": "pond.png"},
-    "prairie":      {"name": "Prairie", "file": "prairie.png"}
+    "meadow": {
+      "name": "Meadow",
+      "file": "meadow.png"
+    },
+    "meadow_night": {
+      "name": "Meadow",
+      "file": "meadow_night.png"
+    },
+    "garden": {
+      "name": "Garden",
+      "file": "garden.png"
+    },
+    "desert": {
+      "name": "Desert",
+      "file": "desert.png"
+    },
+    "pond": {
+      "name": "Pond",
+      "file": "pond.png"
+    },
+    "prairie": {
+      "name": "Prairie",
+      "file": "prairie.png"
+    },
+    "playground": {
+      "name": "Playground",
+      "file": "playground.png"
+    },
+    "room_kitchen": {
+      "name": "Kitchen",
+      "file": "room_kitchen.png"
+    },
+    "room_bathroom": {
+      "name": "Bathroom",
+      "file": "room_bathroom.png"
+    },
+    "room_bedroom": {
+      "name": "Bedroom",
+      "file": "room_bedroom.png"
+    },
+    "room_bedroom_night": {
+      "name": "Bednight",
+      "file": "room_bedroom_night.png"
+    }
   }
 }

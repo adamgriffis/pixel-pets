@@ -123,6 +123,7 @@ void scanScenes() {
     size_t len = strlen(n);
     if (len < 6 || len > 29 || strcmp(n + len - 5, ".pxsc") != 0) continue;
     if (len > 11 && strncmp(n + len - 11, "_night", 6) == 0) continue;
+    if (strncmp(n, "room_", 5) == 0) continue;   // indoor rooms for care actions
     if (g_count >= kMaxScenes) break;
     memcpy(g_ids[g_count], n, len - 5);
     g_ids[g_count][len - 5] = 0;
@@ -179,7 +180,7 @@ void drawScene(M5Canvas& c, const char* id, Tint tint) {
     if (f) {
       fclose(f);
       strncpy(want, night, sizeof want - 1);
-      useTint = tint == Tint::LightsOff ? Tint::Evening : Tint::Day;
+      useTint = Tint::Day;
     }
   }
   if (!g_bufOk || strcmp(g_bufId, want) != 0 || g_bufTint != useTint) {

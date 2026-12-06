@@ -164,6 +164,8 @@ void drawLightsOffMoon(M5Canvas& c, uint32_t now) {
     if (((now / 500) + s[0]) % 5) c.fillRect(s[0], s[1], 2, 2, kCream);
 }
 
+void drawWipe(M5Canvas& c, float cover);
+
 // ── Home ──────────────────────────────────────────────────────────────────
 void updateWander(const View& v, uint32_t now) {
   float dt = g_lastFrameMs ? (now - g_lastFrameMs) / 1000.0f : 0;
@@ -301,10 +303,6 @@ void animEffects(const View& v, uint32_t now) {
       if (t < 2500 && (t / 110) != (lastT / 110))
         spawn(Item::Soap, x - 40 + (int)((now * 7919u) % 80), kFeet - 30 - (int)((now * 104729u) % 70),
               ((int)(now % 7) - 3) * 4.0f, -35, now, 1100, 1);
-      if (crossed(1500)) {
-        for (int i = 0; i < g_cleanPileCount; ++i)
-          burst(Item::Sparkle, 16 + (g_cleanPiles[i] * (kW - 32)) / 320, kFeet - 8, 3, now);
-      }
       if (crossed(2500)) burst(Item::Sparkle, x, kFeet - 64, 6, now);
       break;
     case Anim::Tickle:
@@ -341,14 +339,26 @@ void drawHome(M5Canvas& c, const View& v) {
   }
   g_lastHapp = v.needs.happiness;
 
-  pixel_art::drawScene(c, sceneFor(v), tintFor(v));
-  if (tintFor(v) == pixel_art::Tint::LightsOff || tintFor(v) == pixel_art::Tint::Night) drawLightsOffMoon(c, now);
-
-  if (g_anim == Anim::Clean && now - g_animStart < 1500) {
-    drawPiles(c, g_cleanPiles, g_cleanPileCount, now, false);
-  } else {
-    drawPiles(c, v.pileX, v.pileCount, now, true);
+  // Care actions happen in their own room; sleeping happens in the bedroom.
+  const char* scene = sceneFor(v);
+  pixel_art::Tint tint = tintFor(v);
+  switch (g_anim) {
+    case Anim::Feed:  scene = "room_kitchen"; tint = pixel_art::Tint::Day; break;
+    case Anim::Clean: scene = "room_bathroom"; tint = pixel_art::Tint::Day; break;
+    case Anim::Play:  scene = "playground"; tint = pixel_art::Tint::Day; break;
+    case Anim::Wake:  scene = "room_bedroom"; tint = pixel_art::Tint::Day; break;
+    default: if (v.sleeping || v.bedtime) scene = "room_bedroom"; break;
   }
+  static char lastScene[25] = "";
+  static uint32_t roomWipe = 0;
+  if (strcmp(lastScene, scene) != 0) {
+    if (lastScene[0]) roomWipe = now;
+    strncpy(lastScene, scene, sizeof lastScene - 1);
+  }
+  pixel_art::drawScene(c, scene, tint);
+  if (tint == pixel_art::Tint::Night) drawLightsOffMoon(c, now);
+
+  if (scene == sceneFor(v)) drawPiles(c, v.pileX, v.pileCount, now, true);
   g_lastPileCount = v.pileCount < 8 ? v.pileCount : 8;
   if (v.pileX) memcpy(g_lastPiles, v.pileX, g_lastPileCount * sizeof(int16_t));
 
@@ -370,6 +380,11 @@ void drawHome(M5Canvas& c, const View& v) {
     bubble(c, 8, kStatusH + kMeterH + 12 - (rise > 3 ? 3 : rise), b, true);
   }
 
+  if (roomWipe && now - roomWipe < 300) {
+    c.setClipRect(0, kStatusH, kW, kStripY - kStatusH);
+    drawWipe(c, 1.0f - (now - roomWipe) / 300.0f);
+    c.clearClipRect();
+  }
   messageStrip(c, kStripY, stripText(v));
 
   Tile t[6];
