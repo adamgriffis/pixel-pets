@@ -25,6 +25,32 @@ struct Saved {
 
 Saved    g_s{};
 Settings g_set{};
+bool     g_activeChanged = false;
+
+struct Album {
+  uint8_t    count;
+  char       fresh[25];          // newest unseen card
+  AlbumEntry e[kAlbumMax];
+};
+Album g_album{};
+
+void saveAlbum() {
+  Preferences p;
+  if (!p.begin("roster", false)) return;
+  p.putBytes("album", &g_album, sizeof g_album);
+  p.end();
+}
+
+void unlockAlbum(const Pet& pet, uint32_t now) {
+  if (albumFind(pet.species) || g_album.count >= kAlbumMax) return;
+  AlbumEntry& a = g_album.e[g_album.count++];
+  a = AlbumEntry{};
+  strncpy(a.species, pet.species, sizeof a.species - 1);
+  strncpy(a.byName, pet.name, sizeof a.byName - 1);
+  a.unlockedAt = now;
+  strncpy(g_album.fresh, pet.species, sizeof g_album.fresh - 1);
+  saveAlbum();
+}
 
 void loadSettings() {
   Preferences p;
@@ -84,6 +110,11 @@ void begin() {
     } else if (n) {
       Serial.println(F("[pets] roster unreadable, starting fresh"));
     }
+    p.end();
+  }
+  if (p.begin("roster", true)) {
+    if (p.getBytesLength("album") == sizeof g_album) p.getBytes("album", &g_album, sizeof g_album);
+    if (g_album.count > kAlbumMax) g_album = Album{};
     p.end();
   }
   if (g_s.active >= g_s.count) g_s.active = g_s.count ? 0 : -1;
@@ -185,8 +216,20 @@ void rename(uint8_t i, const char* name) {
   save();
 }
 
+uint8_t albumCount() { return g_album.count; }
+const AlbumEntry* albumFind(const char* species) {
+  for (uint8_t i = 0; i < g_album.count; ++i)
+    if (strcmp(g_album.e[i].species, species) == 0) return &g_album.e[i];
+  return nullptr;
+}
+const char* albumNewSpecies() { return g_album.fresh; }
+void albumSeen() { if (g_album.fresh[0]) { g_album.fresh[0] = 0; saveAlbum(); } }
+
+bool takeActiveChanged() { const bool c = g_activeChanged; g_activeChanged = false; return c; }
+
 void release(uint8_t i) {
   if (i >= g_s.count) return;
+  if ((int)i == g_s.active) g_activeChanged = true;
   for (uint8_t k = i; k + 1 < g_s.count; ++k) g_s.pets[k] = g_s.pets[k + 1];
   --g_s.count;
   if (g_s.count == 0) {
@@ -211,7 +254,10 @@ bool tick(uint32_t now, bool activeSick) {
       changed = true;
       p.flags |= kFlagGrewUp;
       if ((int)i != g_s.active) p.flags |= kFlagNews;
-      if (p.g.stage == growth::Stage::Adult && !p.adultAt) p.adultAt = now;
+      if (p.g.stage == growth::Stage::Adult && !p.adultAt) {
+        p.adultAt = now;
+        unlockAlbum(p, now);
+      }
     }
   }
   if (changed) save();
@@ -223,6 +269,13 @@ bool tick(uint32_t now, bool activeSick) {
 // five days of growing up can be tried in minutes. Kept across reloads.
 static uint32_t g_skew = 0;
 static bool     g_skewLoaded = false;
+void growUpNow() {
+  Pet* p = active();
+  if (!p || p->g.stage == growth::Stage::Egg || p->g.stage == growth::Stage::Adult) return;
+  p->g.growthHalfSec = growth::kAdultHours * 7200u;
+  save();
+}
+
 void skipTime(uint32_t sec) {
   g_skew += sec;
   Preferences p;

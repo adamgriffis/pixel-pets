@@ -99,6 +99,8 @@ enum class Cmd : uint8_t {
   KeepName, NewName,             // the name card after hatching
   BringOut,                      // arg: roster index
   Release,                       // arg: roster index, back to the wild
+  AlbumOpen,                     // arg: pack index, a card was opened
+  AlbumCall,                     // arg: pack index, play its real call
 };
 struct Command { Cmd cmd = Cmd::None; int arg = 0; };
 

@@ -51,6 +51,7 @@
     <span id="status">Loading…</span>
     <button id="skip30" type="button" title="Moves the pets' clock forward">Skip 30 s</button>
     <button id="skip6h" type="button" title="Moves the pets' clock forward">Skip 6 hours</button>
+    <button id="growup" type="button" title="The pet that's out grows up (unlocks its album card)">Grow up now</button>
     <label class="file"><input id="pack" type="file" accept=".pxpk"><span>Add pet (.pxpk)</span></label>
     <button id="reset" type="button">Reset pets</button>
   </div>
@@ -86,6 +87,7 @@
   const skip = (sec, label) => { call('sim_skip', null, ['number'], [sec]); statusEl.textContent = 'Skipped ' + label; };
   document.getElementById('skip30').addEventListener('click', () => skip(30, '30 seconds'));
   document.getElementById('skip6h').addEventListener('click', () => skip(6 * 3600, '6 hours'));
+  document.getElementById('growup').addEventListener('click', () => { call('sim_grow_up', null, [], []); statusEl.textContent = 'Growing up...'; });
   pack.addEventListener('change', async () => {
     const f = pack.files[0]; if (!f) return;
     const path = '/fs/packs/upload.tmp';

@@ -4593,6 +4593,8 @@ static void pixelLifecycle(uint32_t now) {
     g_hintAtMs = now + 4500;
     if (++g_hintStep > 3) g_hintStep = 0;
   }
+  if (pets::takeActiveChanged())
+    if (pets::Pet* q = pets::active()) g_pet.persisted.needs = q->needs;
   if (now - last < 5000) return;
   last = now;
   pets::tick(pets::localNow(), petIsSick());
@@ -4958,6 +4960,16 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
       } else {
         pixel_app::say("WE'RE HERE!", now);
       }
+      break;
+    }
+    case Cmd::AlbumOpen: {
+      const packs::PackInfo* info = packs::info((uint8_t)c.arg);
+      if (info && strcmp(pets::albumNewSpecies(), info->id) == 0) pets::albumSeen();
+      break;
+    }
+    case Cmd::AlbumCall: {
+      const packs::PackInfo* info = packs::info((uint8_t)c.arg);
+      if (info) animals::playCall(info->id);
       break;
     }
     case Cmd::ShowFact: {

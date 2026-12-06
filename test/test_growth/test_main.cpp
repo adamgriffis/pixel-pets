@@ -158,6 +158,14 @@ void test_catch_up_equals_live_ticks(void) {
   TEST_ASSERT_UINT32_WITHIN(5 * 60, a.careQ, b.careQ);   // within a minute of drain
 }
 
+void test_date_round_trip(void) {
+  int y, m, d;
+  dateOf(localSeconds(2026, 12, 31, 23, 59, 59), y, m, d);
+  TEST_ASSERT_EQUAL(2026, y); TEST_ASSERT_EQUAL(12, m); TEST_ASSERT_EQUAL(31, d);
+  dateOf(localSeconds(2028, 2, 29, 0, 0, 0), y, m, d);
+  TEST_ASSERT_EQUAL(2028, y); TEST_ASSERT_EQUAL(2, m); TEST_ASSERT_EQUAL(29, d);
+}
+
 void test_stages(void) {
   TEST_ASSERT_EQUAL(Stage::Baby, stageForHours(0));
   TEST_ASSERT_EQUAL(Stage::Kid, stageForHours(kBabyEndHours));
@@ -249,6 +257,7 @@ int main(int, char**) {
   RUN_TEST(test_sick_pauses_growth);
   RUN_TEST(test_catch_up_equals_live_ticks);
   RUN_TEST(test_stages);
+  RUN_TEST(test_date_round_trip);
   RUN_TEST(test_easy_one_visit_a_day_is_five_days);
   RUN_TEST(test_normal_two_visits_a_day_is_five_days);
   RUN_TEST(test_normal_one_morning_visit_is_about_a_week);

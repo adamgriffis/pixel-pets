@@ -7,7 +7,7 @@
 
 namespace pixel_app {
 
-enum class Screen : uint8_t { Home, Game, Settings, Pets, Travel, Friends, Camera, Gallery, Timer, Adopt };
+enum class Screen : uint8_t { Home, Game, Settings, Pets, Travel, Friends, Camera, Gallery, Timer, Adopt, Album };
 
 void   goTo(Screen s, uint32_t now);      // with a pixel-wipe transition
 Screen current();
@@ -42,6 +42,13 @@ void    drawNameCard(M5Canvas& c, const View& v);
 bool    touchNameCard(const View& v, int x, int y, bool wasPressed, Command& out);
 void    sprout(M5Canvas& c, int x, int y, uint8_t speed);
 const char* stageLabel(uint8_t stage);
+// The animal album (Screen::Album): a card per species, unlocked when a pet of
+// it grows up.
+void    drawAlbum(M5Canvas& c, const View& v);
+Command touchAlbum(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
+void    albumReset();
+// pixel_app.cpp: word-wraps text centred on cx; returns the line count.
+int     wrapText(M5Canvas& c, const char* text, int maxW, int cx, int y, bool draw);
 
 // Big rounded "chunky" button used by the secondary screens.
 void button(M5Canvas& c, int x, int y, int w, int h, const char* label,

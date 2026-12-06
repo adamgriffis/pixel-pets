@@ -86,7 +86,8 @@ uint32_t hoursToAdult(const State& s);
 // Whole days, rounded up, for the text. 0 when adult.
 uint32_t daysToAdult(const State& s);
 
-// Local seconds for a calendar date + time (proleptic Gregorian).
+// Local seconds for a calendar date + time (proleptic Gregorian), and back.
 uint32_t localSeconds(int year, int month, int day, int hour, int minute, int second);
+void     dateOf(uint32_t localSec, int& year, int& month, int& day);
 
 }  // namespace growth

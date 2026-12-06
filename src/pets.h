@@ -74,13 +74,31 @@ void        release(uint8_t i);
 bool        tick(uint32_t now, bool activeSick);
 
 void        save();
+// True once after the pet that's out changed outside the UI (the parent
+// page released it): main.cpp then reloads the live needs.
+bool        takeActiveChanged();
 
 // Local wall-clock seconds (growth_logic's time base), 0 if the clock
 // isn't set.
 uint32_t    localNow();
 
+// ── Animal album: a species card unlocks when a pet of it grows up ───────
+struct AlbumEntry {
+  char     species[25];
+  char     byName[16];      // the pet that unlocked it
+  uint32_t unlockedAt;      // local seconds
+};
+constexpr uint8_t kAlbumMax = 24;
+uint8_t           albumCount();
+const AlbumEntry* albumFind(const char* species);   // nullptr = locked
+// Set when a card unlocked and the kid hasn't seen it yet.
+const char*       albumNewSpecies();
+void              albumSeen();
+
 // Simulator only: moves the pets' clock forward (testing growth).
 void        skipTime(uint32_t sec);
+// Simulator only: the pet that's out grows up at its next tick.
+void        growUpNow();
 
 // Three species for the adopt nest, different when possible.
 uint8_t     eggChoices(uint32_t seed, char out[3][25]);

@@ -74,6 +74,9 @@ const char* morphName(const char* id, uint8_t morph);
 bool        hasEgg(const char* id);
 void        drawEgg(M5Canvas& c, const char* id, int cx, int cy, int scaleQ);
 void        drawNest(M5Canvas& c, const char* id, int cx, int cy, int scaleQ);   // same cell as the egg
+// The same frame as data (64x64 indices + 256 skin colours) for the parent page.
+bool        previewData(const char* id, uint8_t morph, uint32_t seed, uint16_t* pal256,
+                        const uint8_t** px);
 // First idle frame in a given skin (den, passport).
 void        drawPetPreview(M5Canvas& c, const char* id, uint8_t morph, uint32_t seed,
                            int cx, int cy, int scaleQ);

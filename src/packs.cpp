@@ -403,6 +403,17 @@ void drawPetPreview(M5Canvas& c, const char* id, uint8_t morph, uint32_t seed,
   drawFrameQ(c, p->px, pal, p->cell, cx, cy, scaleQ, false);
 }
 
+bool previewData(const char* id, uint8_t morph, uint32_t seed, uint16_t* pal, const uint8_t** px) {
+  const int i = indexOf(id);
+  Preview* p = i >= 0 ? preview((uint8_t)i) : nullptr;
+  if (!p || p->cell != 64) return false;
+  if (morph >= p->morphCount) morph = 0;
+  memset(pal, 0, 256 * sizeof(uint16_t));
+  skinFor(p->morphPal + (size_t)morph * 256, p->paletteLen, seed, pal);
+  *px = p->px;
+  return true;
+}
+
 uint8_t morphsOf(const char* id, uint8_t* weights) {
   const int i = indexOf(id);
   Preview* p = i >= 0 ? preview((uint8_t)i) : nullptr;

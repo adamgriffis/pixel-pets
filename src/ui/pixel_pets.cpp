@@ -3,10 +3,12 @@
 //   - The name card after hatching.
 //   - The den (Screen::Pets): every pet, bring one out, release one, adopt.
 //   - The adopt nest (Screen::Adopt): pick one of three eggs.
+//   - The animal album (Screen::Album): a real-animal card per species.
 // Reads the roster (pets.h) to draw; changes go back to main.cpp as Commands.
 #include "pixel_internal.h"
 #include "../growth_logic.h"
 #include "../pets.h"
+#include "../animals.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -408,6 +410,159 @@ Command touchDen(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
   }
   g_sel = -1;
   return out;
+}
+
+
+// ── Album ─────────────────────────────────────────────────────────────────
+namespace {
+int      g_card = -1;           // open card (pack index), -1 = the grid
+uint32_t g_cardFact = 0;        // which fact the card shows
+int      g_lockedTap = -1;      // locked tile tapped: show how to unlock it
+uint32_t g_lockedTapMs = 0;
+
+// The pet's shape in one colour (a locked card).
+void drawSilhouette(M5Canvas& c, const char* id, int cx, int cy, int scaleQ, uint16_t col) {
+  uint16_t pal[256];
+  const uint8_t* px = nullptr;
+  if (!packs::previewData(id, 0, 0, pal, &px)) return;
+  const int out = 64 * scaleQ / 4, x0 = cx - out / 2, y0 = cy - out / 2;
+  for (int oy = 0; oy < out; ++oy) {
+    const uint8_t* srcRow = px + (oy * 4 / scaleQ) * 64;
+    for (int ox = 0; ox < out; ++ox)
+      if (srcRow[ox * 4 / scaleQ]) c.drawPixel(x0 + ox, y0 + oy, col);
+  }
+}
+
+void shortDate(uint32_t t, char* out, size_t n) {
+  static const char* const kMonths[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                                        "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+  int y, m, d;
+  growth::dateOf(t, y, m, d);
+  snprintf(out, n, "%s %d", kMonths[(m - 1) % 12], d);
+}
+
+void speciesUpper(uint8_t i, char* out, size_t n) {
+  snprintf(out, n, "%s", packs::info(i)->name);
+  upper(out);
+}
+
+constexpr int kCardBtnY = kH - kNavH + 8;
+
+void drawCard(M5Canvas& c, const View& v, uint8_t i) {
+  const packs::PackInfo* info = packs::info(i);
+  const pets::AlbumEntry* e = pets::albumFind(info->id);
+  c.fillScreen(kCream);
+  char t[120];
+  speciesUpper(i, t, sizeof t);
+  header(c, t);
+  const int px = 20, py = 30, pw = 200, ph = 150;
+  c.fillRect(px - 3, py - 3, pw + 6, ph + 6, kInk);
+  if (!animals::drawPhoto(c, info->id, px, py)) {
+    // No photo installed: the pet itself on a sky card.
+    c.fillRect(px, py, pw, ph, lgfx::color565(0xCF, 0xE6, 0xFF));
+    if (e) packs::drawPetPreview(c, info->id, 0, 0, kW / 2, py + ph / 2, 8);
+  }
+  char nm[16], when[12];
+  snprintf(nm, sizeof nm, "%s", e ? e->byName : "");
+  upper(nm);
+  shortDate(e ? e->unlockedAt : 0, when, sizeof when);
+  snprintf(t, sizeof t, "%s UNLOCKED THIS CARD ON %s", nm, when);
+  label2(c, t, kW / 2, py + ph + 6, kW - 16, false, kHeart);
+  // One fact at a time.
+  char f[200];
+  if (animals::fact(info->id, g_cardFact, f, sizeof f)) {
+    setFont(c);
+    c.setTextDatum(top_center);
+    c.setTextColor(kInk);
+    wrapText(c, f, kW - 24, kW / 2, py + ph + 32, true);
+    c.setTextDatum(top_left);
+  }
+  c.fillRect(0, kH - kNavH, kW, kNavH, kBar);
+  c.drawFastHLine(0, kH - kNavH, kW, kInk);
+  const bool many = animals::factCount(info->id) > 1;
+  if (many) button(c, 10, kCardBtnY, 104, 28, "NEXT FACT");
+  if (animals::hasCall(info->id)) button(c, 126, kCardBtnY, 104, 28, "HEAR IT");
+  else label2(c, "NO SOUND FOR THIS ANIMAL YET", 178, kCardBtnY + 2, 100);
+  (void)v;
+}
+}  // namespace
+
+void albumReset() { g_card = -1; g_lockedTap = -1; }
+
+void drawAlbum(M5Canvas& c, const View& v) {
+  if (g_card >= 0 && g_card < packs::count()) { drawCard(c, v, (uint8_t)g_card); return; }
+  c.fillScreen(lgfx::color565(0xFF, 0xF1, 0xD6));
+  const int n = packs::count();
+  int found = 0;
+  for (int i = 0; i < n; ++i) found += pets::albumFind(packs::info(i)->id) != nullptr;
+  char title[40];
+  snprintf(title, sizeof title, "ALBUM  %d OF %d", found, n);
+  header(c, title);
+  const char* fresh = pets::albumNewSpecies();
+  for (int i = 0; i < n && i < 8; ++i) {
+    const packs::PackInfo* info = packs::info(i);
+    const bool open = pets::albumFind(info->id) != nullptr;
+    int x, y;
+    tileRect(i, x, y);
+    c.fillRect(x + 2, y + 2, kTileW - 4, kTileH - 4, open ? kWhite : lgfx::color565(0xD8, 0xD2, 0xC4));
+    c.drawRect(x + 2, y + 2, kTileW - 4, kTileH - 4, kInk);
+    c.setClipRect(x + 3, y + 3, kTileW - 6, kTileH - 6);
+    if (open) packs::drawPetPreview(c, info->id, 0, 0, x + 26, y + kTileH / 2 + 2, 3);
+    else drawSilhouette(c, info->id, x + 26, y + kTileH / 2 + 2, 3, lgfx::color565(0x5A, 0x52, 0x66));
+    c.clearClipRect();
+    char nm[40];
+    if (open) speciesUpper((uint8_t)i, nm, sizeof nm);
+    else snprintf(nm, sizeof nm, "???");
+    // Long names take two short lines, in the plain font if bold won't fit.
+    setFont(c, true);
+    const int room = kTileW - 56;
+    if (c.textWidth(nm) <= room) {
+      label(c, nm, x + 50, y + 20, top_left, true);
+    } else {
+      char* sp = strchr(nm, ' ');
+      if (sp) *sp = 0;
+      const char* two = sp ? sp + 1 : "";
+      const bool bold = c.textWidth(nm) <= room && c.textWidth(two) <= room;
+      label(c, nm, x + 50, y + (sp ? 13 : 20), top_left, bold);
+      if (sp) label(c, two, x + 50, y + 25, top_left, bold);
+    }
+    if (open && fresh[0] && strcmp(fresh, info->id) == 0)
+      pixel_art::drawItem(c, Item::Star, x + kTileW - 12, y + kTileH - 14, 1);
+  }
+  c.fillRect(0, kH - kNavH, kW, kNavH, kBar);
+  c.drawFastHLine(0, kH - kNavH, kW, kInk);
+  const bool hint = g_lockedTap >= 0 && v.now - g_lockedTapMs < 4000;
+  label2(c, hint ? "GROW UP A PET THAT LOOKS LIKE THIS TO UNLOCK ITS CARD."
+                 : found ? "TAP A CARD TO SEE THE REAL ANIMAL" : "GROW UP A PET TO UNLOCK ITS CARD.",
+         kW / 2, kH - kNavH + 10, kW - 16);
+}
+
+Command touchAlbum(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
+  (void)c;
+  if (!wasPressed) return {};
+  if (g_card >= 0) {
+    if (headerBackHit(x, y)) { g_card = -1; return {}; }
+    const char* id = packs::info((uint8_t)g_card)->id;
+    if (inside(x, y, 10, kCardBtnY, 104, 28) && animals::factCount(id) > 1) { ++g_cardFact; return {}; }
+    if (inside(x, y, 126, kCardBtnY, 104, 28) && animals::hasCall(id)) return {Cmd::AlbumCall, g_card};
+    return {};
+  }
+  if (headerBackHit(x, y)) { goTo(Screen::Home, v.now); return {}; }
+  for (int i = 0; i < packs::count() && i < 8; ++i) {
+    int tx, ty;
+    tileRect(i, tx, ty);
+    if (!inside(x, y, tx, ty, kTileW, kTileH)) continue;
+    if (pets::albumFind(packs::info(i)->id)) {
+      g_card = i;
+      g_cardFact = v.now / 1000;
+      g_lockedTap = -1;
+      return {Cmd::AlbumOpen, i};
+    }
+    g_lockedTap = i;
+    g_lockedTapMs = v.now;
+    return {};
+  }
+  return {};
 }
 
 // ── Adopt ─────────────────────────────────────────────────────────────────

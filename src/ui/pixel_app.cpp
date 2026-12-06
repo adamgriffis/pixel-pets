@@ -523,6 +523,8 @@ void drawHome(M5Canvas& c, const View& v) {
     }
     button(c, kW - 92, sy - 2, 84, 24, "FUN FACT");
     button(c, 8, sy + 24, 110, 22, "MY PETS");
+    button(c, kW - 118, sy + 24, 110, 22, "ALBUM");
+    if (pets::albumNewSpecies()[0]) pixel_art::drawItem(c, Item::Star, kW - 14, sy + 26, 1);
     c.clearClipRect();
   }
 
@@ -534,6 +536,8 @@ void drawHome(M5Canvas& c, const View& v) {
   navBar(c, lit);
   drawNameCard(c, v);
 }
+
+}  // namespace
 
 // Word-wraps `text` to `maxW` pixels. Returns the line count; with draw set,
 // draws each line centred on cx starting at y.
@@ -564,6 +568,8 @@ int wrapText(M5Canvas& c, const char* text, int maxW, int cx, int y, bool draw) 
   flush();
   return lines;
 }
+
+namespace {
 
 void drawFactCard(M5Canvas& c, uint32_t now) {
   if ((int32_t)(g_factUntil - now) <= 0) return;
@@ -658,6 +664,7 @@ Command touchHome(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
     const int sy = kH - kNavH - kInfoH + 16 + 94;
     if (inside(x, y, kW - 92, sy - 2, 84, 24)) out.cmd = Cmd::ShowFact;
     if (inside(x, y, 8, sy + 24, 110, 22)) { closePanel(now, -1); denReset(); goTo(Screen::Pets, now); return out; }
+    if (inside(x, y, kW - 118, sy + 24, 110, 22)) { closePanel(now, -1); albumReset(); goTo(Screen::Album, now); return out; }
     closePanel(now, -1);
     return out;
   }
@@ -821,6 +828,7 @@ void draw(M5Canvas& c, const View& v) {
     case Screen::Settings: drawSettings(c, v); break;
     case Screen::Pets:     drawDen(c, v); break;
     case Screen::Adopt:    drawAdopt(c, v); break;
+    case Screen::Album:    drawAlbum(c, v); break;
     case Screen::Travel:   drawTravel(c, v); break;
     case Screen::Friends:  drawFriends(c, v); break;
     case Screen::Camera:   drawCamera(c, v); break;
@@ -856,6 +864,7 @@ Command touch(M5Canvas& c, const View& v, int x, int y, bool wasPressed, bool pr
     case Screen::Settings: return touchSettings(c, v, x, y, wasPressed);
     case Screen::Pets:     return touchDen(c, v, x, y, wasPressed);
     case Screen::Adopt:    return touchAdopt(c, v, x, y, wasPressed);
+    case Screen::Album:    return touchAlbum(c, v, x, y, wasPressed);
     case Screen::Travel:   return touchTravel(c, v, x, y, wasPressed);
     case Screen::Friends:  return touchFriends(c, v, x, y, wasPressed);
     case Screen::Camera:   return touchCamera(c, v, x, y, wasPressed);

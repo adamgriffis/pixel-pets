@@ -144,4 +144,17 @@ uint32_t localSeconds(int y, int m, int d, int hh, int mm, int ss) {
   return (uint32_t)(days * 86400L + hh * 3600L + mm * 60L + ss);
 }
 
+void dateOf(uint32_t t, int& y, int& m, int& d) {
+  // civil_from_days (Howard Hinnant).
+  const long z = (long)(t / 86400u) + 719468;
+  const long era = (z >= 0 ? z : z - 146096) / 146097;
+  const unsigned doe = (unsigned)(z - era * 146097);
+  const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const unsigned mp = (5 * doy + 2) / 153;
+  d = (int)(doy - (153 * mp + 2) / 5 + 1);
+  m = (int)(mp < 10 ? mp + 3 : mp - 9);
+  y = (int)(yoe + era * 400 + (m <= 2));
+}
+
 }  // namespace growth

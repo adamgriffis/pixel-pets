@@ -80,6 +80,34 @@ bool habitatFact(const char* sceneId, char* out, size_t n) {
   });
 }
 
+bool hasCall(const char* speciesId) {
+  if (!speciesId || !speciesId[0]) return false;
+  char p[80];
+  pathFor(p, sizeof p, speciesId, "wav");
+  struct stat st;
+  return stat(p, &st) == 0 && st.st_size > 44;
+}
+
+bool drawPhoto(M5Canvas& c, const char* speciesId, int x, int y) {
+  if (!speciesId || !speciesId[0]) return false;
+  char p[80];
+  pathFor(p, sizeof p, speciesId, "photo");
+  FILE* f = fopen(p, "rb");
+  if (!f) return false;
+  uint8_t hdr[4];
+  bool ok = fread(hdr, 1, 4, f) == 4;
+  const int w = hdr[0] | hdr[1] << 8, h = hdr[2] | hdr[3] << 8;
+  ok = ok && w > 0 && w <= 320 && h > 0 && h <= 240;
+  // One row at a time: no big buffer.
+  static uint16_t row[320];
+  for (int r = 0; ok && r < h; ++r) {
+    if (fread(row, 2, w, f) != (size_t)w) break;
+    c.pushImage(x, y + r, w, 1, (const lgfx::swap565_t*)row);
+  }
+  fclose(f);
+  return ok;
+}
+
 bool playCall(const char* speciesId) {
   if (!speciesId || !speciesId[0]) return false;
   if (strcmp(g_callId, speciesId) != 0) {

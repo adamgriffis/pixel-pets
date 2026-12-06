@@ -4,6 +4,7 @@
 #include <WebServer.h>
 #include <stdio.h>
 #include "packs.h"
+#include "pets.h"
 #include "storage.h"
 
 namespace packs_web {
@@ -46,8 +47,24 @@ void handleChoose() {
   backHome();
 }
 
+#if TARGET_PIXEL_UI
+// Pets of this species on the device (a pack in use can't be removed).
+int petsUsing(const char* id) {
+  int n = 0;
+  for (uint8_t i = 0; i < pets::count(); ++i) if (strcmp(pets::at(i)->species, id) == 0) ++n;
+  return n;
+}
+#else
+int petsUsing(const char*) { return 0; }
+#endif
+
 void handleDelete() {
-  packs::remove(g_web->arg("id").c_str());
+  const String id = g_web->arg("id");
+  if (petsUsing(id.c_str()) > 0) {
+    g_web->send(409, "text/plain", "A pet on this device is this species. Release it first.");
+    return;
+  }
+  packs::remove(id.c_str());
   backHome();
 }
 
@@ -100,6 +117,7 @@ void handlePage() {
          "li{display:flex;justify-content:space-between;align-items:center;padding:6px 0}"
          "li form{margin:0;padding:0;background:none}li button{margin:0;width:auto;padding:6px 10px;"
          "background:#55305f;color:#eee}a{color:#cda3ff}</style></head><body><h1>Pets</h1>");
+#if !TARGET_PIXEL_UI
   h += F("<form method='POST' action='/pet'><label>Active pet</label><select name='id'>"
          "<option value=''>Built-in (bear / cat / dog)</option>");
   for (uint8_t i = 0; i < packs::count(); ++i) {
@@ -109,6 +127,8 @@ void handlePage() {
     h += '>'; h += esc(p->name); h += F("</option>");
   }
   h += F("</select><button type='submit'>Switch pet</button></form>");
+#endif
+
   h += F("<form method='POST' action='/packs' enctype='multipart/form-data'>"
          "<label>Add a pet (.pxpk)</label><input type='file' name='pack' accept='.pxpk' required>"
          "<button type='submit'>Upload</button></form>");
@@ -117,13 +137,19 @@ void handlePage() {
     for (uint8_t i = 0; i < packs::count(); ++i) {
       const packs::PackInfo* p = packs::info(i);
       h += F("<li><span>"); h += esc(p->name);
+      const int using_ = petsUsing(p->id);
+      if (using_ > 0) {
+        h += F("</span><span>"); h += using_; h += using_ == 1 ? F(" pet uses this") : F(" pets use this");
+        h += F("</span></li>");
+        continue;
+      }
       h += F("</span><form method='POST' action='/pet/delete'><input type='hidden' name='id' value='");
       h += esc(p->id);
       h += F("'><button type='submit'>Remove</button></form></li>");
     }
     h += F("</ul>");
   }
-  h += F("<p><a href='/'>Back</a></p></body></html>");
+  h += F("<p><a href='/pets'>Pets</a> &middot; <a href='/'>Back</a></p></body></html>");
   g_web->send(200, "text/html; charset=utf-8", h);
 }
 

@@ -3,6 +3,7 @@
 // facts and an optional recorded call, read from /fs/animals.
 #include <stddef.h>
 #include <stdint.h>
+#include <M5Unified.h>
 
 namespace animals {
 
@@ -12,5 +13,9 @@ bool fact(const char* speciesId, uint32_t pick, char* out, size_t n);
 bool habitatFact(const char* sceneId, char* out, size_t n);
 // Plays the species' recorded call. False if there is no recording.
 bool playCall(const char* speciesId);
+bool hasCall(const char* speciesId);
+// Draws the album photo (animals/<id>.photo) with its top-left at x, y.
+// False if there is none.
+bool drawPhoto(M5Canvas& c, const char* speciesId, int x, int y);
 
 }  // namespace animals
