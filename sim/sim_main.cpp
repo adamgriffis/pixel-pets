@@ -38,7 +38,27 @@ static int tapFilter(void*, SDL_Event* e) {
   return 1;
 }
 
+// The screen keeps the size it was created at. Panel_sdl's window is
+// resizable, and the browser's resize events (Safari on iPhone sends them
+// as the address bar moves) shrank it to the page's CSS size. The picture
+// then sat in a black border and Panel_sdl, which maps a tap across the
+// whole window, put taps in the wrong place: MENU landed above the bar.
+static int g_winW = 0, g_winH = 0;
+static void keepWindowSize() {
+  SDL_Window* win = SDL_GetWindowFromID(1);
+  if (!win) return;
+  int w = 0, h = 0;
+  SDL_GetWindowSize(win, &w, &h);
+  if (!g_winW) {
+    g_winW = w; g_winH = h;
+    SDL_SetWindowResizable(win, SDL_FALSE);
+    return;
+  }
+  if (w != g_winW || h != g_winH) SDL_SetWindowSize(win, g_winW, g_winH);
+}
+
 void sim_pump() {
+  keepWindowSize();
   if (g_upHeld && SDL_GetTicks() - g_downMs >= kMinTapMs) {
     g_upHeld = false;
     g_replaying = true;
