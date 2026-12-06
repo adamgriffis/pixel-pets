@@ -221,7 +221,7 @@ void drawHomePet(M5Canvas& c, const View& v, uint32_t now) {
 
   switch (g_anim) {
     case Anim::Feed: {
-      const float in = easeOut(t / 350.0f), out = clamp01((t - 2400) / 300.0f);
+      const float in = easeOut(t / 350.0f), out = clamp01(((int)t - 2400) / 300.0f);
       const int bx = (int)(kW + 24 - (kW + 24 - (x + 50)) * in + out * 120);
       st = (t > 350 && t < 2300) ? PetState::Eating : PetState::Happy;
       if (st == PetState::Eating && !packs::hasState(PetState::Eating)) feet += (t / 180) % 2 ? 2 : 0;
@@ -342,10 +342,6 @@ void animEffects(const View& v, uint32_t now) {
   const int x = (int)g_petX;
   switch (g_anim) {
     case Anim::Feed:
-      for (uint32_t m : {900u, 1500u, 2100u})
-        if (crossed(m)) for (int i = 0; i < 4; ++i)
-          spawn(Item::Drop, x + 36 + rnd(0, 8), kFeet - 26 - rnd(0, 6), (float)rnd(-45, 45), (float)rnd(-80, -35),
-                now, 500 + rnd(0, 250), 1, 160 + rnd(0, 60));
       if (crossed(2300)) burst(Item::Heart, x, kFeet - 110, 5, now);
       break;
     case Anim::Play:
