@@ -54,6 +54,8 @@ SRCS=(
   "$ROOT/src/screenshot.cpp"
   "$ROOT/src/sounds/sounds.cpp"
   "$ROOT/src/packs.cpp"
+  "$ROOT/src/animals.cpp"
+  "$ROOT/src/steps.cpp"
   "$ROOT/src/ui/pixel_ui.cpp"
   "$ROOT/src/ui/pixel_app.cpp"
   "$ROOT/src/ui/pixel_screens.cpp"
@@ -97,6 +99,7 @@ rm -rf "$OBJ/packs" "$OBJ/fs"
 python3 "$ROOT/tools/make_pack.py" "$ROOT/packs/src/sprites.json" -o "$OBJ/fs/packs" >/dev/null
 python3 "$ROOT/tools/make_scene.py" "$ROOT/packs/scenes/scenes.json" -o "$OBJ/fs/scenes" >/dev/null
 python3 "$ROOT/tools/make_items.py" "$ROOT/packs/items/items.json" -o "$OBJ/fs/items.pxit" >/dev/null
+python3 "$ROOT/tools/make_animals.py" "$ROOT/packs/animals/animals.json" -o "$OBJ/fs/animals" >/dev/null
 
 em++ "${COMMON[@]}" "${OBJS[@]}" -o "$OUT/pixelpets.js" \
   --embed-file "$OBJ/fs@/fs" \

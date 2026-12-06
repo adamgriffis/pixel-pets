@@ -36,6 +36,11 @@ uint32_t g_navDownMs = 0;
 char     g_say[40] = "";
 uint32_t g_sayUntil = 0;
 
+char     g_factTitle[40] = "";
+char     g_factText[200] = "";
+uint32_t g_factStart = 0, g_factUntil = 0;
+constexpr uint32_t kFactMs = 15000;
+
 int      g_lastHapp = -1;
 int      g_burst = 0;
 uint32_t g_burstUntil = 0;
@@ -330,6 +335,8 @@ void animEffects(const View& v, uint32_t now) {
   }
 }
 
+void drawFactCard(M5Canvas& c, uint32_t now);
+
 void drawHome(M5Canvas& c, const View& v) {
   const uint32_t now = v.now;
   updateWander(v, now);
@@ -406,6 +413,7 @@ void drawHome(M5Canvas& c, const View& v) {
     c.clearClipRect();
   }
   messageStrip(c, kStripY, stripText(v));
+  drawFactCard(c, now);
 
   Tile t[6];
   const Open shown = g_open != Open::None ? g_open : g_closing;
@@ -419,7 +427,7 @@ void drawHome(M5Canvas& c, const View& v) {
     menuTiles(v, t);
     panel(c, "MENU", t, kMenuCount, prog, pressed);
   } else if (shown == Open::Info) {
-    const int h = 100;
+    const int h = 124;
     const int y = kH - kNavH - (int)(h * prog);
     c.setClipRect(0, 0, kW, kH - kNavH);
     c.fillRect(0, y, kW, h, kBar);
@@ -452,6 +460,18 @@ void drawHome(M5Canvas& c, const View& v) {
     snprintf(n, sizeof n, "X%u", (unsigned)v.apples);  c.drawString(n, 26, iy + 5);
     snprintf(n, sizeof n, "X%u", (unsigned)v.berries); c.drawString(n, 86, iy + 5);
     snprintf(n, sizeof n, "X%u", (unsigned)v.fish);    c.drawString(n, 146, iy + 5);
+    // Daily walks: progress toward the next treat.
+    const int sy = y + 94;
+    char st[24];
+    snprintf(st, sizeof st, "STEPS %lu", (unsigned long)v.stepsToday);
+    c.drawString(st, 8, sy + 1);
+    if (v.stepsPerTreat) {
+      const int bx = 8, bw = 118;
+      c.fillRect(bx, sy + 12, bw, 6, kTrack);
+      c.fillRect(bx + 1, sy + 13, (int)((bw - 2) * (v.stepsToday % v.stepsPerTreat) / v.stepsPerTreat * prog), 4, kBattery);
+      pixel_art::drawItem(c, Item::Berries, bx + bw + 8, sy + 15, 1);
+    }
+    button(c, kW - 92, sy - 2, 84, 24, "FUN FACT");
     c.clearClipRect();
   }
 
@@ -461,6 +481,71 @@ void drawHome(M5Canvas& c, const View& v) {
         : g_open == Open::Info ? Nav::Info : Nav::None;
   }
   navBar(c, lit);
+}
+
+// Word-wraps `text` to `maxW` pixels. Returns the line count; with draw set,
+// draws each line centred on cx starting at y.
+int wrapText(M5Canvas& c, const char* text, int maxW, int cx, int y, bool draw) {
+  char line[64] = "";
+  int lines = 0;
+  const char* p = text;
+  auto flush = [&]() {
+    if (!line[0]) return;
+    if (draw) c.drawString(line, cx, y + lines * 11);
+    ++lines;
+    line[0] = 0;
+  };
+  while (*p) {
+    while (*p == ' ') ++p;
+    const char* e = p;
+    while (*e && *e != ' ') ++e;
+    char word[40];
+    int wl = (int)(e - p) < 39 ? (int)(e - p) : 39;
+    memcpy(word, p, wl); word[wl] = 0;
+    for (char* q = word; *q; ++q) if (*q >= 'a' && *q <= 'z') *q -= 32;
+    char trial[104];
+    snprintf(trial, sizeof trial, "%s%s%s", line, line[0] ? " " : "", word);
+    if (line[0] && c.textWidth(trial) > maxW) { flush(); snprintf(trial, sizeof trial, "%s", word); }
+    snprintf(line, sizeof line, "%s", trial);
+    p = e;
+  }
+  flush();
+  return lines;
+}
+
+void drawFactCard(M5Canvas& c, uint32_t now) {
+  if ((int32_t)(g_factUntil - now) <= 0) return;
+  const uint32_t age = now - g_factStart, left = g_factUntil - now;
+  const float in = easeOut(age / 260.0f) * easeOut(left / 200.0f);
+  setFont(c);
+  const int x = 10, w = kW - 20;
+  const int lines = wrapText(c, g_factText, w - 16, 0, 0, false);
+  const int h = 26 + lines * 11 + 16;
+  const int y = kStatusH + kMeterH + 8 - (int)((1 - in) * (h + 30));
+  c.fillRect(x + 3, y + 3, w, h, kInk);
+  c.fillRect(x, y, w, h, kCream);
+  c.drawRect(x, y, w, h, kInk);
+  c.drawRect(x + 1, y + 1, w - 2, h - 2, kInk);
+  // Tail toward the pet.
+  const int tx = (int)g_petX < x + 30 ? x + 30 : (int)g_petX > x + w - 30 ? x + w - 30 : (int)g_petX;
+  for (int i = 0; i < 8; ++i) c.drawFastHLine(tx - 8 + i, y + h - 1 + i, 16 - 2 * i, kCream);
+  c.drawLine(tx - 9, y + h - 1, tx, y + h + 8, kInk);
+  c.drawLine(tx + 9, y + h - 1, tx, y + h + 8, kInk);
+  // Title with a twinkling star.
+  setFont(c, true);
+  c.setTextDatum(top_center);
+  c.setTextColor(kHeart);
+  c.drawString(g_factTitle, kW / 2, y + 7);
+  const int tw = textWidth(c, g_factTitle, true);
+  const bool twinkle = (now / 300) % 2;
+  pixel_art::drawItem(c, Item::Star, kW / 2 - tw / 2 - 10, y + 11, twinkle ? 1 : 1);
+  pixel_art::drawItem(c, Item::Star, kW / 2 + tw / 2 + 10, y + 11, 1);
+  setFont(c);
+  c.setTextColor(kInk);
+  wrapText(c, g_factText, w - 16, kW / 2, y + 24, true);
+  c.setTextColor(lgfx::color565(0x80, 0x80, 0x98));
+  c.drawString("TAP TO CLOSE", kW / 2, y + h - 13);
+  c.setTextDatum(top_left);
 }
 
 void closePanel(uint32_t now, int pressed) {
@@ -514,7 +599,13 @@ Command touchHome(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
     if (y < kH - kNavH - 140) closePanel(now, -1);
     return out;
   }
-  if (g_open == Open::Info) { closePanel(now, -1); return out; }
+  if (g_open == Open::Info) {
+    const int sy = kH - kNavH - 124 + 94;
+    if (inside(x, y, kW - 92, sy - 2, 84, 24)) out.cmd = Cmd::ShowFact;
+    closePanel(now, -1);
+    return out;
+  }
+  if (factShowing(now)) { g_factUntil = now + 200; return out; }
 
   // Tap on the pet.
   if (g_anim == Anim::None && fabsf(x - g_petX) < 60 && y > kFeet - 128 && y < kFeet + 4) {
@@ -629,6 +720,19 @@ int header(M5Canvas& c, const char* title) {
 bool headerBackHit(int x, int y) { return y < 30 && x < 60; }
 
 // ── Public API ────────────────────────────────────────────────────────────
+void showFact(const char* title, const char* text, uint32_t now) {
+  snprintf(g_factTitle, sizeof g_factTitle, "%s", title);
+  for (char* q = g_factTitle; *q; ++q) if (*q >= 'a' && *q <= 'z') *q -= 32;
+  snprintf(g_factText, sizeof g_factText, "%s", text);
+  if (!factShowing(now)) g_factStart = now;
+  g_factUntil = now + kFactMs;
+  g_happyUntil = now + 1500;
+}
+
+bool atHome() { return g_screen == Screen::Home && !g_wiping && g_open == Open::None; }
+
+bool factShowing(uint32_t now) { return (int32_t)(g_factUntil - now) > 200; }
+
 void say(const char* text, uint32_t now, uint32_t ms) {
   strncpy(g_say, text, sizeof g_say - 1);
   g_say[sizeof g_say - 1] = 0;

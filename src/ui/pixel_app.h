@@ -55,6 +55,9 @@ struct View {
   // and photo `i` centred at (cx, cy), scaled by `zoom` (1 = full screen).
   void (*drawPreview)(M5Canvas& c);
   void (*drawPhoto)(M5Canvas& c, uint8_t i, int cx, int cy, float zoom);
+  // Daily walks.
+  uint32_t       stepsToday;
+  uint16_t       stepsPerTreat;
 };
 
 enum class Cmd : uint8_t {
@@ -72,6 +75,7 @@ enum class Cmd : uint8_t {
   FriendsSend,                   // arg: FriendsItemKind
   CameraOpen, CameraShutter, CameraClose,
   PhotoView, PhotoDelete,        // arg: photo index
+  ShowFact,                      // a fun fact about the pet's species
 };
 struct Command { Cmd cmd = Cmd::None; int arg = 0; };
 
@@ -85,5 +89,9 @@ void    say(const char* text, uint32_t now, uint32_t ms = 2500);
 // `item` is a pixel_art::Item for Feed / Play / Gather.
 void    animate(Anim a, uint32_t now, int item = 0);
 bool    busy(uint32_t now);      // an animation is running
+// A card the pet "tells" over the home scene; a tap closes it.
+void    showFact(const char* title, const char* text, uint32_t now);
+bool    factShowing(uint32_t now);
+bool    atHome();                // the home screen is showing, no panel open
 
 }  // namespace pixel_app

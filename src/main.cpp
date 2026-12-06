@@ -29,6 +29,9 @@
 #include "world.h"
 #include "ota.h"
 #include "packs.h"
+#include "animals.h"
+#include "steps.h"
+#include <Preferences.h>
 #if TARGET_PIXEL_UI
 #include "ui/pixel_app.h"
 #endif
@@ -140,9 +143,32 @@ struct Motion {
 };
 static Motion g_motion;
 
+#if TARGET_PIXEL_UI
+constexpr uint16_t kStepsPerTreat = 500;
+static void incrementInventory(ForageItem t);
+static void changeHappiness(int delta, uint32_t now);
+
+// Each full kStepsPerTreat of today's walking earns a berry.
+static void onStepsCounted(uint16_t added, uint32_t now) {
+  if (!added) return;
+  const uint32_t total = steps::today();
+  if (total / kStepsPerTreat == (total - added) / kStepsPerTreat) return;
+  incrementInventory(ForageItem::Berry);
+  changeHappiness(+5, now);
+  char msg[40];
+  snprintf(msg, sizeof msg, "%lu STEPS! A TREAT!", (unsigned long)(total / kStepsPerTreat * kStepsPerTreat));
+  pixel_app::say(msg, now, 4000);
+  pixel_app::animate(pixel_app::Anim::Greet, now);
+  steps::save();
+}
+#endif
+
 static int updateMotion(uint32_t now) {
   float ax, ay, az;
   if (!M5.Imu.getAccelData(&ax, &ay, &az)) return 0;
+#if TARGET_PIXEL_UI
+  onStepsCounted(steps::feed(ax, ay, az, now), now);
+#endif
 
   // Faster gravity tracking so rocking gestures (~1 Hz) actually push gx.
   // Was 0.02 (cutoff ~0.1 Hz) which barely tracked rocking at all.
@@ -4414,6 +4440,49 @@ static void pixelDrawPhoto(M5Canvas& c, uint8_t i, int cx, int cy, float zoom) {
 }
 #endif
 
+// A number that changes once per local day, or -1 if the clock isn't set.
+static int32_t localDayId() {
+  m5::rtc_datetime_t dt;
+  if (M5.Rtc.getDateTime(&dt) && dt.date.year >= 2024)
+    return dt.date.year * 372 + dt.date.month * 31 + dt.date.date;
+  time_t t = time(nullptr);
+  struct tm lt;
+  if (t > 1704067200 && localtime_r(&t, &lt))
+    return (lt.tm_year + 1900) * 372 + (lt.tm_mon + 1) * 31 + lt.tm_mday;
+  return -1;
+}
+
+static void tellFact(const char* title, uint32_t pick, uint32_t now) {
+  char fact[200];
+  if (!animals::fact(packs::activeId(), pick, fact, sizeof fact)) return;
+  pixel_app::showFact(title, fact, now);
+  if (!animals::playCall(packs::activeId())) playSound(Sound::Happy);
+}
+
+// Once a day, the first time the pet is awake on the home screen, it tells
+// a new fact about its species.
+static void pixelDaily(uint32_t now) {
+  static uint32_t lastCheck = 0;
+  if (now - lastCheck < 1000 || now < 8000) return;
+  lastCheck = now;
+  const int32_t day = localDayId();
+  steps::setDay(day);
+  if (day < 0 || !packs::hasActivePet()) return;
+  static int32_t shownDay = -2;
+  if (shownDay == -2) {
+    Preferences p;
+    shownDay = p.begin("pixel", true) ? p.getInt("fdy", -1) : -1;
+    p.end();
+  }
+  if (shownDay == day) return;
+  const bool asleep = g_pet.face == Face::Sleeping || g_pet.face == Face::Sleepy;
+  if (asleep || !pixel_app::atHome() || pixel_app::busy(now) || pixel_app::factShowing(now)) return;
+  shownDay = day;
+  Preferences p;
+  if (p.begin("pixel", false)) { p.putInt("fdy", day); p.end(); }
+  tellFact("FACT OF THE DAY", (uint32_t)day, now);
+}
+
 static pixel_app::View pixelView(uint32_t now) {
   static char timeBuf[12];
   pixel_app::View v{};
@@ -4502,10 +4571,13 @@ static pixel_app::View pixelView(uint32_t now) {
   v.drawPreview   = pixelDrawPreview;
   v.drawPhoto     = pixelDrawPhoto;
 #endif
+  v.stepsToday    = steps::today();
+  v.stepsPerTreat = kStepsPerTreat;
   return v;
 }
 
 static void renderPixel(uint32_t now) {
+  pixelDaily(now);
   setPortrait(true);
   pixel_app::draw(g_portrait, pixelView(now));
   g_portrait.pushSprite(0, 0);
@@ -4529,7 +4601,12 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
       changeHappiness(+5, now);
       changeEnergy(+1, now);
       rememberStroke(now);
-      playSound(Sound::Tickle);
+      {
+        // Now and then the pet answers with its real call.
+        static uint32_t lastCall = 0;
+        if (now - lastCall > 20000 && animals::playCall(packs::activeId())) lastCall = now;
+        else playSound(Sound::Tickle);
+      }
       flashFace(Face::Laughing, 1200, now);
       pixel_app::animate(Anim::Tickle, now);
       pixel_app::say("HEE HEE! THAT TICKLES", now);
@@ -4635,7 +4712,25 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
       pixel_art::chooseScene(strcmp(id, pixel_art::homeSceneFor(packs::activeId())) == 0 ? "" : id);
       changeEnergy(-2, now);
       pixel_app::animate(Anim::Greet, now);
-      pixel_app::say("WE'RE HERE!", now);
+      char fact[200];
+      if (animals::habitatFact(id, fact, sizeof fact)) {
+        char title[40];
+        if (strcmp(id, pixel_art::homeSceneFor(packs::activeId())) == 0) {
+          snprintf(title, sizeof title, "HOME SWEET HOME!");
+        } else {
+          snprintf(title, sizeof title, "WELCOME TO THE %s!", pixel_art::sceneName((uint8_t)c.arg));
+        }
+        pixel_app::showFact(title, fact, now);
+      } else {
+        pixel_app::say("WE'RE HERE!", now);
+      }
+      break;
+    }
+    case Cmd::ShowFact: {
+      char title[40];
+      snprintf(title, sizeof title, "%s FACT!",
+               packs::hasActivePet() ? packs::activeName() : "ANIMAL");
+      tellFact(title, (uint32_t)esp_random(), now);
       break;
     }
     case Cmd::TimerStart:
@@ -6046,6 +6141,7 @@ void setup() {
     packs::setActive(packs::info(0)->id);
   }
   pixel_art::scanScenes();
+  steps::begin();
 #endif
 
   if (!loadPersisted(g_pet.persisted)) {
