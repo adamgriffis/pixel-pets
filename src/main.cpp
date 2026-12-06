@@ -4568,11 +4568,18 @@ static void careForGrowth(growth::Care kind, bool messy) {
   if (growth::giveCare(p->g, kind, n3, messy, petIsSick(), pets::localNow())) pets::save();
 }
 
+// One rub report from the UI (about every 250 ms while a finger is on the
+// egg), or a rock. The time since the last report is the time rubbed.
 static void warmEgg(uint32_t now) {
   pets::Pet* p = pets::active();
   if (!p || p->g.stage != growth::Stage::Egg) return;
-  const uint32_t t = pets::localNow() ? pets::localNow() : now / 1000 + 1;
-  if (!growth::warm(p->g, t)) return;
+  static uint32_t lastMs = 0;
+  const uint32_t ms = lastMs && now - lastMs <= growth::kRubStepMaxMs ? now - lastMs : 250;
+  lastMs = now;
+  const uint8_t before = p->g.warmth;
+  if (!growth::warm(p->g, ms)) return;
+  // Sound, sparkle and a save at each tenth, not on every report.
+  if (p->g.warmth / 10 == before / 10 && !growth::readyToHatch(p->g)) return;
   pixel_app::animate(pixel_app::Anim::Warm, now);
   playSound(Sound::Pet);
   pets::save();

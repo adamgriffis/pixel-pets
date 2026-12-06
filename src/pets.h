@@ -11,7 +11,7 @@
 namespace pets {
 
 constexpr uint8_t  kMaxPets      = 8;
-constexpr uint16_t kSaveVersion  = 1;   // bump when Pet or the rules change
+constexpr uint16_t kSaveVersion  = 2;   // bump when Pet or the rules change
 
 enum Flag : uint8_t {
   kFlagNews    = 1,     // star on its den tile (grew up while away)

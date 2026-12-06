@@ -23,8 +23,8 @@ constexpr uint8_t  kDayStartHour    = 7;      // the meter drains 7 AM ..
 constexpr uint8_t  kDayEndHour      = 20;     // .. 8 PM only
 constexpr uint32_t kBabyEndHours    = 36;     // Baby -> Kid
 constexpr uint32_t kAdultHours      = 120;    // Kid -> Adult (5 days)
-constexpr uint8_t  kWarmSteps       = 10;     // warm-ups to hatch
-constexpr uint32_t kWarmGapSec      = 30;     // one warm-up per 30 s
+constexpr uint32_t kHatchRubSec     = 45;     // seconds of rubbing to hatch
+constexpr uint32_t kRubStepMaxMs    = 400;    // most one rub report can add
 constexpr uint8_t  kWarmthWobble    = 30;     // egg wobbles from here
 constexpr uint8_t  kWarmthCrack     = 60;     // first crack
 constexpr uint8_t  kWarmthCrack2    = 90;     // bigger crack
@@ -49,7 +49,7 @@ struct State {
   uint32_t careQ     = 0;          // care meter in point-seconds (points * 3600)
   uint32_t growthHalfSec = 0;      // growth in half-seconds of full speed
   uint32_t lastTick  = 0;          // local seconds of the last advance()
-  uint32_t lastWarm  = 0;          // local seconds of the last warm-up
+  uint32_t rubMs     = 0;          // eggs: total time rubbed, ms
   uint32_t lastCare[(int)Care::Count] = {};
 };
 
@@ -75,8 +75,9 @@ bool needMet(Care kind, const Needs3& n, bool messy, bool sick);
 // care hasn't counted in the last 30 minutes. Returns true if it counted.
 bool giveCare(State& s, Care kind, const Needs3& n, bool messy, bool sick, uint32_t now);
 
-// Eggs: one warm-up (rub or rock). Returns true if it counted.
-bool warm(State& s, uint32_t now);
+// Eggs: `ms` more of rubbing (capped at kRubStepMaxMs, so a pause between
+// rubs never counts). Returns true if the warmth went up by a whole percent.
+bool warm(State& s, uint32_t ms);
 bool readyToHatch(const State& s);
 void hatch(State& s, uint32_t now);   // -> Baby, full care meter, growth 0
 

@@ -23,7 +23,7 @@ static uint32_t at(int day, int hour, int minute = 0) {
 static State hatched(uint32_t t) {
   State s;
   s.lastTick = t;
-  while (!readyToHatch(s)) { warm(s, t); t += kWarmGapSec; }
+  while (!readyToHatch(s)) warm(s, 250);
   hatch(s, t);
   return s;
 }
@@ -74,15 +74,22 @@ void test_speed_bands(void) {
   TEST_ASSERT_EQUAL(Speed::Paused, speedFor(100, true));
 }
 
-void test_egg_needs_ten_spaced_warmups(void) {
+// Adam: hatching takes 30 to 60 seconds of rubbing, no waiting.
+void test_egg_hatches_after_30_to_60_seconds_of_rubbing(void) {
   State s;
-  uint32_t t = at(0, 9);
-  TEST_ASSERT_TRUE(warm(s, t));
-  TEST_ASSERT_FALSE(warm(s, t + kWarmGapSec - 1));   // too soon
-  int count = 1;
-  while (!readyToHatch(s)) { t += kWarmGapSec; TEST_ASSERT_TRUE(warm(s, t)); ++count; }
-  TEST_ASSERT_EQUAL(kWarmSteps, count);
-  TEST_ASSERT_TRUE((count - 1) * kWarmGapSec >= 4 * 60);   // at least ~5 minutes
+  uint32_t ms = 0;
+  while (!readyToHatch(s)) { warm(s, 250); ms += 250; }   // a rub report every 250 ms
+  TEST_ASSERT_TRUE(ms >= 30000 && ms <= 60000);
+  TEST_ASSERT_EQUAL(kHatchRubSec * 1000u, ms);
+}
+
+void test_pauses_between_rubs_do_not_warm(void) {
+  State s;
+  warm(s, 3600u * 1000u);   // an hour since the last rub counts as one short rub
+  TEST_ASSERT_EQUAL(kRubStepMaxMs, s.rubMs);
+  TEST_ASSERT_FALSE(warm(s, 0));
+  State idle;
+  TEST_ASSERT_FALSE(readyToHatch(idle));   // no rubbing, no hatching
 }
 
 void test_egg_does_not_grow(void) {
@@ -247,7 +254,8 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_daytime_window);
   RUN_TEST(test_speed_bands);
-  RUN_TEST(test_egg_needs_ten_spaced_warmups);
+  RUN_TEST(test_egg_hatches_after_30_to_60_seconds_of_rubbing);
+  RUN_TEST(test_pauses_between_rubs_do_not_warm);
   RUN_TEST(test_egg_does_not_grow);
   RUN_TEST(test_hatch_starts_full);
   RUN_TEST(test_care_needs_a_real_need);

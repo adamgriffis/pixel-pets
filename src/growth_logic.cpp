@@ -106,13 +106,13 @@ bool giveCare(State& s, Care kind, const Needs3& n, bool messy, bool sick, uint3
   return true;
 }
 
-bool warm(State& s, uint32_t now) {
-  if (s.stage != Stage::Egg || s.warmth >= 100) return false;
-  if (s.lastWarm != 0 && now < s.lastWarm + kWarmGapSec) return false;
-  s.lastWarm = now;
-  const int w = s.warmth + 100 / kWarmSteps;
+bool warm(State& s, uint32_t ms) {
+  if (s.stage != Stage::Egg || s.warmth >= 100 || ms == 0) return false;
+  s.rubMs += ms > kRubStepMaxMs ? kRubStepMaxMs : ms;
+  const uint32_t w = s.rubMs * 100u / (kHatchRubSec * 1000u);
+  const uint8_t before = s.warmth;
   s.warmth = (uint8_t)(w > 100 ? 100 : w);
-  return true;
+  return s.warmth != before;
 }
 
 bool readyToHatch(const State& s) { return s.stage == Stage::Egg && s.warmth >= 100; }
