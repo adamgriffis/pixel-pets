@@ -57,6 +57,7 @@ SRCS=(
   "$ROOT/src/ui/pixel_ui.cpp"
   "$ROOT/src/ui/pixel_app.cpp"
   "$ROOT/src/ui/pixel_screens.cpp"
+  "$ROOT/src/ui/pixel_social.cpp"
   "$ROOT/src/ui/pixel_art.cpp"
   # simulator glue
   "$SIM_DIR/sim_main.cpp"

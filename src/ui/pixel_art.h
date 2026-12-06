@@ -29,7 +29,7 @@ enum class Item : uint8_t {
   Apple, Berries, Fish, Meat, Leaf, Bug,
   Ball, PlushMouse, Teddy, Bone, Frisbee,
   Poop, Soap, Sponge, Sparkle, Drop, Zzz, Heart, Star, Coin,
-  BowlEmpty, BowlFull, Stink,
+  BowlEmpty, BowlFull, Stink, Gift,
   Count
 };
 // Centred on (cx, cy). Drawn from /fs/items.pxit (16x16, tools/make_items.py)

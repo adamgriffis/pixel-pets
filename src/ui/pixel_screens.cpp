@@ -253,6 +253,7 @@ void drawSettings(M5Canvas& c, const View& v) {
       label(c, "THAT DIDN'T WORK", 12, kRowWifi + 30, top_left, true, kHeart);
       break;
   }
+  button(c, 12, 284, kW - 24, 28, "CHOOSE A PET");
   if ((int32_t)(g_pressFlashMs - v.now) > 0 && g_pressFlashId >= 0) {
     // Flash the stepper button that was just pressed.
     const int ry = g_pressFlashId / 2 == 0 ? kRowSound : kRowBright;
@@ -271,6 +272,7 @@ Command touchSettings(M5Canvas& c, const View& v, int x, int y, bool wasPressed)
     return out;
   }
   auto flash = [&](int id) { g_pressFlashId = id; g_pressFlashMs = v.now + 150; };
+  if (inside(x, y, 12, 284, kW - 24, 28)) { goTo(Screen::Pets, v.now); return out; }
   const int vs = volStep(v.volume);
   if (inside(x, y, 12, kRowSound + 16, 30, 26) && vs > 0)          { flash(0); return {Cmd::SetVolume, (vs - 1) * 255 / kVolSteps}; }
   if (inside(x, y, kW - 44, kRowSound + 16, 30, 26) && vs < kVolSteps) { flash(1); return {Cmd::SetVolume, (vs + 1) * 255 / kVolSteps}; }
@@ -311,7 +313,7 @@ void drawPets(M5Canvas& c, const View& v) {
 Command touchPets(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
   (void)c;
   if (!wasPressed) return {};
-  if (headerBackHit(x, y)) { goTo(Screen::Home, v.now); return {}; }
+  if (headerBackHit(x, y)) { goTo(Screen::Settings, v.now); return {}; }
   const int cols = 2, cw = 112, ch = 72;
   if (x < 8 || y < 30) return {};
   const int i = ((y - 30) / ch) * cols + (x - 8) / cw;

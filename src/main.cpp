@@ -460,6 +460,7 @@ struct Pet {
   bool     cameraFlashActive      = false;
   uint32_t cameraFlashStartMs     = 0;
   bool     cameraSaveOverlay      = false;
+  bool     cameraSavedOk          = false;
   uint32_t cameraSaveOverlayUntilMs = 0;
   uint32_t lastCameraRewardMs     = 0;     // 60 s cooldown against photo spam
   bool     galleryMode            = false;
@@ -4377,6 +4378,42 @@ static void setPortrait(bool on) {
   M5.Display.setRotation(on ? TARGET_PORTRAIT_ROTATION : TARGET_DISPLAY_ROTATION);
 }
 
+#if TARGET_HAS_CAMERA
+// The sensor delivers landscape 320x240; the portrait UI shows it turned 90°.
+static void pixelDrawPreview(M5Canvas& c) {
+  face_detect::FrameView fv{};
+  if (face_detect::acquireFrame(&fv) && fv.data && fv.width == 320 && fv.height == 240) {
+    c.pushImageRotateZoom(120.0f, 160.0f, 160.0f, 120.0f, 90.0f, 1.0f, 1.0f,
+                          320, 240, (const uint16_t*)fv.data);
+    face_detect::releaseFrame(fv);
+  } else {
+    c.fillSprite(c.color565(8, 8, 12));
+  }
+}
+
+// Decoding a JPEG costs tens of ms, so each photo is decoded once and kept
+// in PSRAM until the photo list changes.
+static M5Canvas* s_photoCache[photo_store::kMaxPhotos] = {};
+static void pixelPhotoCacheClear() {
+  for (auto& p : s_photoCache) { if (p) { p->deleteSprite(); delete p; p = nullptr; } }
+}
+static void pixelDrawPhoto(M5Canvas& c, uint8_t i, int cx, int cy, float zoom) {
+  if (i >= photo_store::kMaxPhotos) return;
+  if (!s_photoCache[i]) {
+    const uint8_t* data = nullptr;
+    size_t len = 0;
+    if (!photo_store::readByDisplayIndex(i, &data, &len)) return;
+    auto* sp = new M5Canvas(&M5.Display);
+    sp->setPsram(true);
+    sp->setColorDepth(16);
+    if (!sp->createSprite(320, 240)) { delete sp; return; }
+    sp->drawJpg(data, len, 0, 0);
+    s_photoCache[i] = sp;
+  }
+  s_photoCache[i]->pushRotateZoom(&c, (float)cx, (float)cy, 90.0f, zoom, zoom);
+}
+#endif
+
 static pixel_app::View pixelView(uint32_t now) {
   static char timeBuf[12];
   pixel_app::View v{};
@@ -4422,6 +4459,49 @@ static pixel_app::View pixelView(uint32_t now) {
 #endif
   v.apName   = TARGET_AP_NAME;
   v.hostName = TARGET_MDNS_NAME;
+  // Timer.
+  v.timerActive  = g_pet.timerActive;
+  v.timerTotalMs = g_pet.timerDurationMs;
+  v.timerLeftMs  = g_pet.timerActive && (int32_t)(g_pet.timerEndMs - now) > 0
+                       ? g_pet.timerEndMs - now : 0;
+  v.timerAlarm   = g_pet.timerExpiring;
+  // Friends.
+  v.friendsOpen = g_pet.friendsMode;
+  if (g_pet.friendsMode) {
+    const FriendsState fs = friendsGetState();
+    v.friendsState     = (uint8_t)fs;
+    v.friendsMeReady   = friendsLocalReadyActive();
+    v.friendsThemReady = friendsRemoteReadyActive();
+    v.friendsSent      = g_pet.friendsSentCount == 0xFF ? 5 : g_pet.friendsSentCount;
+    if (fs == FriendsState::Sending) {
+      const uint32_t el = now - g_pet.friendsModeStartMs;
+      v.friendsSecondsLeft = el < 60000 ? (uint8_t)((60000 - el + 999) / 1000) : 0;
+    } else {
+      v.friendsSecondsLeft = (uint8_t)friendsSearchSecondsLeft();
+    }
+  }
+  {
+    const uint8_t n = friendsRxItemCount();
+    v.friendsGot = n;
+    for (uint8_t i = 0; i < n && i < 5; ++i) {
+      const FriendsRxItem* it = friendsRxItem(i);
+      v.friendsGotKinds[i] = it ? it->kind : 0;
+    }
+  }
+  if (g_pet.friendsPlaybackActive) {
+    v.giftKind      = g_pet.friendsPlaybackKind;
+    v.giftStartMs   = g_pet.friendsPlaybackItemStartMs;
+    v.giftCelebrate = g_pet.friendsCelebrationDone && g_pet.friendsPlaybackPlayedAny;
+  }
+#if TARGET_HAS_CAMERA
+  v.hasCamera     = true;
+  v.cameraSaving  = g_pet.cameraSaveOverlay &&
+                    (int32_t)(g_pet.cameraSaveOverlayUntilMs - now) > 0;
+  v.cameraSavedOk = g_pet.cameraSavedOk;
+  v.photoCount    = photo_store::count();
+  v.drawPreview   = pixelDrawPreview;
+  v.drawPhoto     = pixelDrawPhoto;
+#endif
   return v;
 }
 
@@ -4558,6 +4638,106 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
       pixel_app::say("WE'RE HERE!", now);
       break;
     }
+    case Cmd::TimerStart:
+      if (c.arg > 0) {
+        const uint32_t dur = (uint32_t)c.arg * 1000u;
+        g_pet.timerActive     = true;
+        g_pet.timerStartMs    = now;
+        g_pet.timerDurationMs = dur;
+        g_pet.timerEndMs      = now + dur;
+        g_pet.timerExpiring   = false;
+        playSound(Sound::Greet);
+        pixel_app::say("I'LL KEEP TIME!", now);
+      }
+      break;
+    case Cmd::TimerStop:
+      stopTimer();
+      break;
+    case Cmd::TimerDismiss:
+      dismissTimerExpiry();
+      stopTimer();
+      pixel_app::animate(Anim::Greet, now);
+      break;
+    case Cmd::FriendsStart:
+      if (g_pet.friendsMode) break;
+      g_pet.friendsMode          = true;
+      g_pet.friendsModeStartMs   = now;
+      g_pet.friendsSentCount     = 0;
+      g_pet.friendsLastTapMs     = 0;
+      g_pet.friendsLastSentKind  = 0;
+      g_pet.friendsBothDoneAtMs  = 0;
+      friendsBegin((uint8_t)(g_pet.persisted.animal & 3), (uint8_t)g_pet.persisted.language);
+      break;
+    case Cmd::FriendsMeet:
+      if (g_pet.friendsMode && friendsGetState() == FriendsState::Rendezvous &&
+          !friendsLocalReadyActive()) {
+        friendsTriggerRendezvous();
+      }
+      break;
+    case Cmd::FriendsLeave:
+      if (!g_pet.friendsMode) break;
+      if (friendsGetState() == FriendsState::Sending) {
+        g_pet.friendsSentCount = 0xFF;   // the loop ends the session and plays back
+      } else {
+        friendsEnd();
+        g_pet.friendsMode = false;
+      }
+      break;
+    case Cmd::FriendsSend:
+      if (!g_pet.friendsMode || friendsGetState() != FriendsState::Sending) break;
+      if (g_pet.friendsSentCount >= 5) break;
+      if (now - g_pet.friendsLastTapMs < 400) break;
+      friendsSendItem((uint8_t)c.arg);
+      g_pet.friendsSentCount++;
+      g_pet.friendsLastSentKind = (uint8_t)c.arg;
+      g_pet.friendsLastTapMs    = now;
+      playSound(Sound::Love);
+      if (g_pet.friendsSentCount >= 5) friendsSignalDone();
+      break;
+#if TARGET_HAS_CAMERA
+    case Cmd::CameraOpen:
+      g_pet.cameraMode        = true;
+      g_pet.cameraEnteredMs   = now;
+      g_pet.cameraFlashActive = false;
+      g_pet.cameraSaveOverlay = false;
+      face_detect::setEnabled(false);
+      break;
+    case Cmd::CameraClose:
+      exitCameraMode();
+      break;
+    case Cmd::CameraShutter: {
+      if (g_pet.cameraSaveOverlay && (int32_t)(g_pet.cameraSaveOverlayUntilMs - now) > 0) break;
+      uint8_t* jpg = nullptr;
+      size_t len = 0;
+      bool ok = face_detect::captureJpeg(&jpg, &len);
+      if (ok && jpg && len > 0) ok = photo_store::save(jpg, len);
+      free(jpg);
+      pixelPhotoCacheClear();
+      g_pet.cameraSaveOverlay        = true;
+      g_pet.cameraSaveOverlayUntilMs = now + kCameraSaveOverlayMs;
+      g_pet.cameraSavedOk            = ok;
+      if (ok && now - g_pet.lastCameraRewardMs >= kCameraRewardCdMs) {
+        g_pet.lastCameraRewardMs = now;
+        changeHappiness(+8, now);
+        playSound(Sound::Love);
+      }
+      break;
+    }
+    case Cmd::PhotoView:
+      rewardGalleryView(now);
+      break;
+    case Cmd::PhotoDelete:
+      photo_store::deleteByDisplayIndex((uint8_t)c.arg);
+      pixelPhotoCacheClear();
+      break;
+#else
+    case Cmd::CameraOpen:
+    case Cmd::CameraClose:
+    case Cmd::CameraShutter:
+    case Cmd::PhotoView:
+    case Cmd::PhotoDelete:
+      break;
+#endif
 #if TARGET_HAS_WIFI
     case Cmd::ParentOn:  parentServerEnable();  break;
     case Cmd::ParentOff: parentServerDisable(); break;

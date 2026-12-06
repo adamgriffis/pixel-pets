@@ -112,7 +112,7 @@ PetState idleState(const View& v) {
 
 // ── Tiles ─────────────────────────────────────────────────────────────────
 constexpr int kCareCount = 6;
-constexpr int kMenuCount = 4;
+constexpr int kMenuCount = 6;
 
 void careTiles(const View& v, Tile* t) {
   const bool food = v.apples + v.berries + v.fish > 0;
@@ -129,10 +129,12 @@ Cmd careCmd(const View& v, int i) {
   return k[i];
 }
 void menuTiles(const View& v, Tile* t) {
-  t[0] = {Icon::Games,    "GAMES",  !v.sleeping && v.needs.energy >= 10};
-  t[1] = {Icon::Travel,   "TRAVEL", !v.sleeping};
-  t[2] = {Icon::Friends,  "PETS",   true};
-  t[3] = {Icon::Settings, "SETUP",  true};
+  t[0] = {Icon::Games,    "GAMES",   !v.sleeping && v.needs.energy >= 10};
+  t[1] = {Icon::Friends,  "FRIENDS", !v.sleeping};
+  t[2] = {Icon::Camera,   "CAMERA",  !v.sleeping};
+  t[3] = {Icon::Timer,    "TIMER",   true};
+  t[4] = {Icon::Travel,   "TRAVEL",  !v.sleeping};
+  t[5] = {Icon::Settings, "SETUP",   true};
 }
 
 float openProgress(uint32_t now) { return easeOut((now - g_openMs) / 180.0f); }
@@ -364,6 +366,23 @@ void drawHome(M5Canvas& c, const View& v) {
 
   animEffects(v, now);
   drawHomePet(c, v, now);
+  drawGiftArrival(c, v, (int)g_petX, kFeet);
+  {
+    static uint32_t lastGift = 0;
+    static bool celebrated = false;
+    if (v.giftKind && v.giftStartMs != lastGift) {
+      lastGift = v.giftStartMs;
+      g_happyUntil = now + 1200;
+    }
+    if (v.giftCelebrate && !celebrated) {
+      celebrated = true;
+      burst(Item::Heart, (int)g_petX, kFeet - 100, 8, now);
+      burst(Item::Star, (int)g_petX, kFeet - 130, 4, now);
+      say("THANK YOU, FRIEND!", now);
+      animate(Anim::Greet, now);
+    }
+    if (!v.giftCelebrate) celebrated = false;
+  }
 
   if ((v.sleeping || v.bedtime) && g_anim == Anim::None && (int32_t)(now - g_nextZzzMs) >= 0) {
     spawn(Item::Zzz, (int)g_petX + 30, kFeet - 110, 14, -22, now, 1800, 1);
@@ -373,6 +392,7 @@ void drawHome(M5Canvas& c, const View& v) {
 
   statusBar(c, v.timeText, v.battery, v.charging);
   heartMeter(c, 6, kStatusH + 3, heartsFilled(v.needs));
+  timerBadge(c, v, kW - 4, kStatusH + 2);
   if ((int32_t)(g_burstUntil - now) > 0) {
     char b[8];
     snprintf(b, sizeof b, "+%d", g_burst);
@@ -482,9 +502,11 @@ Command touchHome(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
       } else {
         switch (hit) {
           case 0: out.cmd = Cmd::GameStart; gameReset(now); goTo(Screen::Game, now); break;
-          case 1: goTo(Screen::Travel, now); break;
-          case 2: goTo(Screen::Pets, now); break;
-          case 3: goTo(Screen::Settings, now); break;
+          case 1: out.cmd = Cmd::FriendsStart; goTo(Screen::Friends, now); break;
+          case 2: out.cmd = Cmd::CameraOpen; goTo(Screen::Camera, now); break;
+          case 3: goTo(Screen::Timer, now); break;
+          case 4: goTo(Screen::Travel, now); break;
+          case 5: goTo(Screen::Settings, now); break;
         }
       }
       return out;
@@ -634,7 +656,20 @@ void draw(M5Canvas& c, const View& v) {
     case Screen::Settings: drawSettings(c, v); break;
     case Screen::Pets:     drawPets(c, v); break;
     case Screen::Travel:   drawTravel(c, v); break;
+    case Screen::Friends:  drawFriends(c, v); break;
+    case Screen::Camera:   drawCamera(c, v); break;
+    case Screen::Gallery:  drawGallery(c, v); break;
+    case Screen::Timer:    drawTimer(c, v); break;
   }
+  // A friends session that ended (both done, timeout, no friend) returns home.
+  static uint32_t friendsClosedMs = 0;
+  if (g_screen == Screen::Friends && !v.friendsOpen && !g_wiping) {
+    if (!friendsClosedMs) friendsClosedMs = v.now;
+    if (v.now - friendsClosedMs > 600) { goTo(Screen::Home, v.now); friendsClosedMs = 0; }
+  } else {
+    friendsClosedMs = 0;
+  }
+  if (v.timerAlarm) drawAlarm(c, v);
   if (g_wiping) {
     const float p = (v.now - g_wipeStart) / (float)kWipeMs;
     if (p >= 0.5f && g_screen != g_wipeTo) {
@@ -647,6 +682,7 @@ void draw(M5Canvas& c, const View& v) {
 }
 
 Command touch(M5Canvas& c, const View& v, int x, int y, bool wasPressed, bool pressed) {
+  if (v.timerAlarm) return wasPressed ? Command{Cmd::TimerDismiss, 0} : Command{};
   if (g_wiping) return {};
   switch (g_screen) {
     case Screen::Home:     return touchHome(c, v, x, y, wasPressed);
@@ -654,6 +690,10 @@ Command touch(M5Canvas& c, const View& v, int x, int y, bool wasPressed, bool pr
     case Screen::Settings: return touchSettings(c, v, x, y, wasPressed);
     case Screen::Pets:     return touchPets(c, v, x, y, wasPressed);
     case Screen::Travel:   return touchTravel(c, v, x, y, wasPressed);
+    case Screen::Friends:  return touchFriends(c, v, x, y, wasPressed);
+    case Screen::Camera:   return touchCamera(c, v, x, y, wasPressed);
+    case Screen::Gallery:  return touchGallery(c, v, x, y, wasPressed);
+    case Screen::Timer:    return touchTimer(c, v, x, y, wasPressed);
   }
   return {};
 }

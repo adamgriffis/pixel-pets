@@ -33,6 +33,28 @@ struct View {
   uint8_t        wifiState;      // WifiSetupState; 0 idle
   const char*    apName;         // captive-portal network name
   const char*    hostName;       // mDNS name for the parent page
+  // Timer.
+  bool           timerActive;
+  uint32_t       timerLeftMs, timerTotalMs;
+  bool           timerAlarm;     // expired, ringing
+  // Friends (two pets meet over ESP-NOW).
+  bool           friendsOpen;    // a session is running
+  uint8_t        friendsState;   // FriendsState
+  bool           friendsMeReady, friendsThemReady;
+  uint8_t        friendsSent, friendsGot, friendsSecondsLeft;
+  uint8_t        friendsGotKinds[5];
+  uint8_t        giftKind;       // incoming gift being unwrapped on Home, 0 none
+  uint32_t       giftStartMs;
+  bool           giftCelebrate;  // all gifts unwrapped
+  // Camera.
+  bool           hasCamera;
+  bool           cameraSaving;   // capture just happened; true while toast shows
+  bool           cameraSavedOk;
+  uint8_t        photoCount;
+  // Hardware drawing that main.cpp owns: live preview filling the canvas,
+  // and photo `i` centred at (cx, cy), scaled by `zoom` (1 = full screen).
+  void (*drawPreview)(M5Canvas& c);
+  void (*drawPhoto)(M5Canvas& c, uint8_t i, int cx, int cy, float zoom);
 };
 
 enum class Cmd : uint8_t {
@@ -44,6 +66,12 @@ enum class Cmd : uint8_t {
   ChoosePet,                     // arg: pack index
   ChooseScene,                   // arg: scene index, -1 = pet's home
   ParentOn, ParentOff, WifiStart, WifiCancel,
+  TimerStart,                    // arg: seconds
+  TimerStop, TimerDismiss,
+  FriendsStart, FriendsMeet, FriendsLeave,
+  FriendsSend,                   // arg: FriendsItemKind
+  CameraOpen, CameraShutter, CameraClose,
+  PhotoView, PhotoDelete,        // arg: photo index
 };
 struct Command { Cmd cmd = Cmd::None; int arg = 0; };
 

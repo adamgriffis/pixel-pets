@@ -7,7 +7,7 @@
 
 namespace pixel_app {
 
-enum class Screen : uint8_t { Home, Game, Settings, Pets, Travel };
+enum class Screen : uint8_t { Home, Game, Settings, Pets, Travel, Friends, Camera, Gallery, Timer };
 
 void   goTo(Screen s, uint32_t now);      // with a pixel-wipe transition
 Screen current();
@@ -42,5 +42,21 @@ void    drawPets(M5Canvas& c, const View& v);
 Command touchPets(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
 void    drawTravel(M5Canvas& c, const View& v);
 Command touchTravel(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
+
+// pixel_social.cpp: friends, camera + gallery, timer, alarm overlay.
+void    drawFriends(M5Canvas& c, const View& v);
+Command touchFriends(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
+void    drawCamera(M5Canvas& c, const View& v);
+Command touchCamera(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
+void    galleryReset();
+void    drawGallery(M5Canvas& c, const View& v);
+Command touchGallery(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
+void    drawTimer(M5Canvas& c, const View& v);
+Command touchTimer(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
+void    drawAlarm(M5Canvas& c, const View& v);
+void    drawGiftArrival(M5Canvas& c, const View& v, int petX, int feet);
+void    timerBadge(M5Canvas& c, const View& v, int x, int y);
+// Big pixel text (Silkscreen scaled up) with a drop shadow.
+void    bigText(M5Canvas& c, const char* s, int x, int y, int size, uint16_t col);
 
 }  // namespace pixel_app

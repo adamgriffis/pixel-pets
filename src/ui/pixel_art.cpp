@@ -271,6 +271,7 @@ const char* const kItems[(int)Item::Count][12] = {
   /* BowlEmpty */{"............", "............", "............", "............", "............", "kkkkkkkkkkkk", "kbbbbbbbbbbk", ".kbbbbbbbbk.", ".kblbbbbbbk.", "..kbbbbbbk..", "...kkkkkk...", "............"},
   /* BowlFull */ {"............", "............", "...nnonn....", "..nonnnon...", ".nnnonnnnn..", "kkkkkkkkkkkk", "kbbbbbbbbbbk", ".kbbbbbbbbk.", ".kblbbbbbbk.", "..kbbbbbbk..", "...kkkkkk...", "............"},
   /* Stink */    {"............", "...g..g.....", "..g..g......", "...g..g.....", "..g..g......", "............", "............", "............", "............", "............", "............", "............"},
+  /* Gift */     {"..yy..yy....", "...yyyy.....", "kkkkyykkkkk.", "kPPPyyPPPPk.", "kyyyyyyyyyk.", "kkkkyykkkkk.", ".kPPyyPPPk..", ".kPPyyPPPk..", ".kPPyyPPPk..", ".kPPyyPPPk..", ".kkkkkkkkk..", "............"},
 };
 
 // Atlas names per Item; two names = two animation frames.
@@ -281,7 +282,7 @@ const char* const kAtlasNames[(int)Item::Count][2] = {
   {"soap_bubble", nullptr}, {"sponge", nullptr}, {"sparkle_1", "sparkle_2"},
   {"water_drop", nullptr}, {"zzz", nullptr}, {"heart_small", nullptr}, {"star", nullptr},
   {"coin", nullptr}, {"bowl_empty", nullptr}, {"bowl_full", nullptr},
-  {"stink_cloud_1", "stink_cloud_2"},
+  {"stink_cloud_1", "stink_cloud_2"}, {"gift", nullptr},
 };
 
 struct Atlas {
