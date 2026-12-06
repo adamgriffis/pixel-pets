@@ -73,10 +73,16 @@ struct Particle {
 };
 Particle g_parts[40];
 
+// Feed and Play run at this fraction of real time; at full speed they read as a blur.
+constexpr uint32_t kSlowNum = 10, kSlowDen = 17;
+uint32_t animTime(Anim a, uint32_t ms) {
+  return (a == Anim::Feed || a == Anim::Play) ? ms * kSlowNum / kSlowDen : ms;
+}
+
 uint32_t animLength(Anim a) {
   switch (a) {
-    case Anim::Feed:   return 2700;
-    case Anim::Play:   return 3400;
+    case Anim::Feed:   return 2700 * kSlowDen / kSlowNum;
+    case Anim::Play:   return 3400 * kSlowDen / kSlowNum;
     case Anim::Clean:  return 3000;
     case Anim::Tickle: return 1500;
     case Anim::Greet:  return 900;
@@ -88,6 +94,14 @@ uint32_t animLength(Anim a) {
     case Anim::Warm:   return 600;
     default:           return 0;
   }
+}
+
+// Particle scatter. Hashing the frame clock repeats with the frame period,
+// which lined particles up, so they get a real generator.
+uint32_t g_rng = 0x2545F491u;
+int rnd(int lo, int hi) {
+  g_rng ^= g_rng << 13; g_rng ^= g_rng >> 17; g_rng ^= g_rng << 5;
+  return lo + (int)(g_rng % (uint32_t)(hi - lo + 1));
 }
 
 float easeOut(float t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 1 - (1 - t) * (1 - t); }
@@ -199,7 +213,7 @@ void updateWander(const View& v, uint32_t now) {
 }
 
 void drawHomePet(M5Canvas& c, const View& v, uint32_t now) {
-  const uint32_t t = now - g_animStart;
+  const uint32_t t = animTime(g_anim, now - g_animStart);
   int x = (int)g_petX, feet = kFeet;
   PetState st = idleState(v);
   bool flip = false;
@@ -323,14 +337,15 @@ void drawHomePet(M5Canvas& c, const View& v, uint32_t now) {
 // Side effects tied to animation time (particles), run once per frame.
 void animEffects(const View& v, uint32_t now) {
   static uint32_t lastT = 0;
-  const uint32_t t = now - g_animStart;
+  const uint32_t t = animTime(g_anim, now - g_animStart);
   auto crossed = [&](uint32_t mark) { return lastT < mark && t >= mark; };
   const int x = (int)g_petX;
   switch (g_anim) {
     case Anim::Feed:
       for (uint32_t m : {900u, 1500u, 2100u})
         if (crossed(m)) for (int i = 0; i < 4; ++i)
-          spawn(Item::Drop, x + 40, kFeet - 26, (i - 1.5f) * 25, -40 - i * 10, now, 500, 1, 160);
+          spawn(Item::Drop, x + 36 + rnd(0, 8), kFeet - 26 - rnd(0, 6), (float)rnd(-45, 45), (float)rnd(-80, -35),
+                now, 500 + rnd(0, 250), 1, 160 + rnd(0, 60));
       if (crossed(2300)) burst(Item::Heart, x, kFeet - 110, 5, now);
       break;
     case Anim::Play:
@@ -338,12 +353,12 @@ void animEffects(const View& v, uint32_t now) {
       break;
     case Anim::Clean:
       if (t < 2500 && (t / 110) != (lastT / 110))
-        spawn(Item::Soap, x - 40 + (int)((now * 7919u) % 80), kFeet - 30 - (int)((now * 104729u) % 70),
-              ((int)(now % 7) - 3) * 4.0f, -35, now, 1100, 1);
+        spawn(Item::Soap, x + rnd(-44, 44), kFeet - 30 - rnd(0, 80), (float)rnd(-16, 16), (float)rnd(-50, -20),
+              now, 900 + rnd(0, 500), 1, (float)rnd(-10, 10));
       if (crossed(2500)) burst(Item::Sparkle, x, kFeet - 64, 6, now);
       break;
     case Anim::Tickle:
-      if ((t / 200) != (lastT / 200)) spawn(Item::Heart, x - 30 + (int)((now * 7919u) % 60), kFeet - 120, 0, -50, now, 800);
+      if ((t / 200) != (lastT / 200)) spawn(Item::Heart, x + rnd(-30, 30), kFeet - 120 - rnd(0, 10), (float)rnd(-8, 8), -50, now, 800);
       break;
     case Anim::Greet:
       if (crossed(250)) spawn(Item::Heart, x, kFeet - 130, 0, -40, now, 900);
@@ -360,13 +375,13 @@ void animEffects(const View& v, uint32_t now) {
       break;
     case Anim::GrowUp:
       if ((t / 300) != (lastT / 300) && t < 1200)
-        spawn(Item::Sparkle, x - 40 + (int)((now * 7919u) % 80), kFeet - 20 - (int)((now * 104729u) % 110), 0, -20, now, 700, 1);
+        spawn(Item::Sparkle, x + rnd(-40, 40), kFeet - 20 - rnd(0, 110), (float)rnd(-6, 6), -20, now, 700, 1);
       if (crossed(1200)) { burst(Item::Star, x, kFeet - 110, 6, now); burst(Item::Heart, x, kFeet - 90, 4, now); }
       break;
     default: break;
   }
   lastT = t;
-  if (g_anim != Anim::None && t >= animLength(g_anim)) {
+  if (g_anim != Anim::None && now - g_animStart >= animLength(g_anim)) {
     if (g_anim == Anim::Gather) { g_petX = g_targetX = kW / 2; }
     if (g_anim == Anim::Play)   { g_targetX = g_petX; }
     g_anim = Anim::None;
@@ -710,8 +725,10 @@ void spawn(Item it, int x, int y, float vx, float vy, uint32_t now, uint32_t lif
 
 void burst(Item it, int x, int y, int n, uint32_t now, int scale) {
   for (int i = 0; i < n; ++i) {
-    const float a = (i / (float)n) * 6.2832f + (now % 100) / 100.0f;
-    spawn(it, x, y, cosf(a) * 45, sinf(a) * 35 - 40, now, 900, scale, 30);
+    const float a = (i + rnd(-30, 30) / 100.0f) / n * 6.2832f;
+    const float sp = rnd(70, 120) / 100.0f;
+    spawn(it, x + rnd(-4, 4), y + rnd(-4, 4), cosf(a) * 45 * sp, sinf(a) * 35 * sp - rnd(30, 50), now,
+          800 + rnd(0, 250), scale, (float)rnd(20, 60));
   }
 }
 
