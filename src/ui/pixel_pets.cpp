@@ -8,6 +8,7 @@
 #include "pixel_internal.h"
 #include "../growth_logic.h"
 #include "../pets.h"
+#include "../owner.h"
 #include "../animals.h"
 #include <math.h>
 #include <stdio.h>
@@ -285,7 +286,10 @@ void drawNameCard(M5Canvas& c, const View& v) {
   char sp[40], line[64];
   snprintf(sp, sizeof sp, "%s", v.speciesName ? v.speciesName : "");
   upper(sp);
-  snprintf(line, sizeof line, "A BABY %s", sp);
+  char whose[24];
+  owner::possessive(owner::name(), whose, sizeof whose);
+  if (whose[0]) snprintf(line, sizeof line, "%s BABY %s", whose, sp);
+  else snprintf(line, sizeof line, "A BABY %s", sp);
   label2(c, line, kW / 2, y + 38, w - 16);
   if (v.morphName && v.morphName[0]) {
     char m[20];

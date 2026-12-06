@@ -38,6 +38,7 @@
 #if TARGET_PIXEL_UI
 #include "ui/pixel_app.h"
 #include "pets.h"
+#include "owner.h"
 #include "growth_logic.h"
 #endif
 
@@ -4559,6 +4560,13 @@ static void upperName(const pets::Pet& p, char* out, size_t n) {
   for (char* q = out; *q; ++q) if (*q >= 'a' && *q <= 'z') *q -= 32;
 }
 
+// "WORDS, OWNER!" (or "WORDS!" when no owner is set) in the message strip.
+static void sayToOwner(const char* words, uint32_t now) {
+  char b[48];
+  owner::addressed(words, owner::name(), b, sizeof b);
+  pixel_app::say(b, now);
+}
+
 // Counts a care action toward growing up, before the action changes needs.
 static void careForGrowth(growth::Care kind, bool messy) {
   pets::Pet* p = pets::active();
@@ -4785,6 +4793,7 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
       changeHappiness(+3, now);
       playSound(Sound::Greet);
       pixel_app::animate(Anim::Greet, now);
+      sayToOwner("HI", now);
       break;
     case Cmd::Tickle:
       if (asleep) { pixel_app::say("SHH... SLEEPING", now); break; }
@@ -4808,7 +4817,7 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
       playSound(Sound::Wake);
       flashFace(Face::Happy, 1500, now);
       pixel_app::animate(Anim::Wake, now);
-      pixel_app::say("GOOD MORNING!", now);
+      sayToOwner("GOOD MORNING", now);
       break;
     case Cmd::Feed: {
       if (asleep) { pixel_app::say("SHH... SLEEPING", now); break; }
@@ -4855,7 +4864,7 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
       careForGrowth(growth::Care::Bed, false);
       g_pet.forceSleep = true;
       playSound(Sound::Yawn);
-      pixel_app::say("GOOD NIGHT!", now);
+      sayToOwner("GOOD NIGHT", now);
       break;
     case Cmd::Gather: {
       if (asleep) { pixel_app::say("SHH... SLEEPING", now); break; }
@@ -4946,7 +4955,7 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
         if (packs::setActive(inf->id)) {
           playSound(Sound::Greet);
           pixel_app::animate(Anim::Greet, now);
-          pixel_app::say("HELLO, FRIEND!", now);
+          sayToOwner("HELLO", now);
         }
       }
       break;

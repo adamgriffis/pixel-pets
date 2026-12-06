@@ -9,6 +9,7 @@
 #include "growth_logic.h"
 #include "packs.h"
 #include "pets.h"
+#include "owner.h"
 
 namespace pets_web {
 namespace {
@@ -103,7 +104,9 @@ void handlePage() {
          "</style></head><body><h1>Pets</h1>");
 
   h += F("<form method='POST' action='/pets/settings'><h2 style='margin:0'>Rules</h2>"
-         "<label>Pets growing at once<select name='mg'>");
+         "<label>Your child's name (the pets use it)<input name='owner' maxlength='15' value='");
+  h += esc(owner::name());
+  h += F("'></label><label>Pets growing at once<select name='mg'>");
   for (int i = 1; i <= 3; ++i) {
     h += F("<option"); if (i == st.maxGrowing) h += F(" selected"); h += '>'; h += i; h += F("</option>");
   }
@@ -124,6 +127,7 @@ void handlePage() {
     const pets::Pet& p = *pets::at(i);
     h += F("<div class='card'><canvas width='64' height='64' data-i='"); h += i; h += F("'></canvas><div><h3>");
     h += esc(p.name); h += F("</h3><table>");
+    if (owner::name()[0]) row(h, "Owner", esc(owner::name()));
     row(h, "Species", esc(speciesName(p.species).c_str()));
     row(h, "Stage", stageText(p.g.stage));
     if (p.g.stage != growth::Stage::Egg) {
@@ -168,6 +172,7 @@ void handleSettings() {
   s.maxPets    = (uint8_t)g_web->arg("mp").toInt();
   s.pace       = g_web->arg("pace").toInt() == 1 ? growth::Pace::Normal : growth::Pace::Easy;
   pets::setSettings(s);
+  if (g_web->hasArg("owner")) owner::setName(g_web->arg("owner").c_str());
   backToPets();
 }
 
