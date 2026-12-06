@@ -5,7 +5,13 @@
     "happy": 2,
     "hungry": 2,
     "sleeping": 2,
-    "sick": 2
+    "sick": 2,
+    "eating": 4,
+    "playing": 4,
+    "bath": 2,
+    "laughing": 2,
+    "walk": 4,
+    "sad": 2
   },
   "pets": {
     "gray_wolf": {
