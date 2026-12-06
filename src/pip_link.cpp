@@ -8,6 +8,7 @@
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <esp_mac.h>
+#include <esp_idf_version.h>
 #include <string.h>
 
 #include "net.h"
@@ -144,8 +145,21 @@ bool startRadio() {
         closeEspNowRadio();
         return false;
     }
+    // ESP-IDF 5 changed the callback signatures (recv in 5.0, send in 5.5).
+#if ESP_IDF_VERSION_MAJOR >= 5
+    esp_err_t recvCbRes = esp_now_register_recv_cb(
+        [](const esp_now_recv_info_t* info, const uint8_t* data, int len) {
+            if (info) onRecv(info->src_addr, data, len);
+        });
+#else
     esp_err_t recvCbRes = esp_now_register_recv_cb(onRecv);
+#endif
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
+    esp_err_t sendCbRes = esp_now_register_send_cb(
+        [](const wifi_tx_info_t*, esp_now_send_status_t status) { onSend(nullptr, status); });
+#else
     esp_err_t sendCbRes = esp_now_register_send_cb(onSend);
+#endif
     Serial.printf("[pip-link] register_recv_cb=%d register_send_cb=%d\n",
                   (int)recvCbRes, (int)sendCbRes);
 

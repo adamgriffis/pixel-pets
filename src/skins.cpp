@@ -17,6 +17,7 @@ int pickMorph(const uint8_t* w, int n, uint32_t seed, const bool* avoid) {
   for (int i = 0; i < n; ++i) if (!(avoid && avoid[i])) allTaken = false;
   uint32_t total = 0;
   for (int i = 0; i < n; ++i) if (allTaken || !(avoid && avoid[i])) total += w[i] ? w[i] : 1;
+  if (total == 0) return 0;
   uint32_t r = mix(seed) % total;
   for (int i = 0; i < n; ++i) {
     if (!allTaken && avoid && avoid[i]) continue;
