@@ -9,6 +9,7 @@
 #include <unity.h>
 #include <initializer_list>
 #include <stdio.h>
+#include <string.h>
 #include "../src/growth_logic.h"
 #include "../src/growth_logic.cpp"
 
@@ -210,6 +211,27 @@ void test_no_routine_beats_five_days(void) {
   TEST_ASSERT_TRUE(d >= kAdultHours / 24.0f - 0.05f);
 }
 
+// The first-hatch hints state these rules.
+void test_hints_match_rules(void) {
+  const Needs3 low{30, 30, 30};
+  TEST_ASSERT_TRUE(needMet(Care::Feed, low, false, false));
+  TEST_ASSERT_TRUE(needMet(Care::Clean, low, true, false));
+  TEST_ASSERT_TRUE(needMet(Care::Play, low, false, false));
+  // "Visit me every day": with no visit for a day the pet stops growing.
+  State s = hatched(at(0, 7));
+  advance(s, at(1, 20), Pace::Easy, false);
+  TEST_ASSERT_EQUAL(Speed::Paused, speedNow(s, false));
+  // "I grow while I sleep at night": a night adds growth and drains nothing.
+  State n = hatched(at(0, 7));
+  n.lastTick = at(0, 20);
+  const uint32_t before = n.growthHalfSec, care = n.careQ;
+  advance(n, at(1, 7), Pace::Normal, false);
+  TEST_ASSERT_TRUE(n.growthHalfSec > before);
+  TEST_ASSERT_EQUAL_UINT32(care, n.careQ);
+  TEST_ASSERT_NOT_NULL(strstr(kHintCare, "FEED"));
+  TEST_ASSERT_NOT_NULL(strstr(kHintSleep, "NIGHT"));
+}
+
 void setUp(void) {}
 void tearDown(void) {}
 
@@ -233,5 +255,6 @@ int main(int, char**) {
   RUN_TEST(test_idle_player_never_grows_up);
   RUN_TEST(test_easy_never_slower_than_normal);
   RUN_TEST(test_no_routine_beats_five_days);
+  RUN_TEST(test_hints_match_rules);
   return UNITY_END();
 }

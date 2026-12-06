@@ -82,6 +82,9 @@ SIM_EXPORT const char* sim_list_pets() {
 }
 SIM_EXPORT const char* sim_active_pet() { return packs::activeId(); }
 SIM_EXPORT int sim_set_pet(const char* id) { return packs::setActive(id) ? 1 : 0; }
+// "Skip ahead" buttons: move the pets' clock forward.
+#include "pets.h"
+SIM_EXPORT void sim_skip(int seconds) { if (seconds > 0) pets::skipTime((uint32_t)seconds); }
 // The page writes an uploaded .pxpk to `path` first; this validates and installs it.
 SIM_EXPORT int sim_install_pack(const char* path) { return packs::installFromFile(path) ? 1 : 0; }
 SIM_EXPORT const char* sim_pack_error() { return packs::lastError(); }

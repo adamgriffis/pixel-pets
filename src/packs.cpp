@@ -1,5 +1,6 @@
 #include "packs.h"
 #include "storage.h"
+#include "skins.h"
 
 #include <Preferences.h>
 #include <dirent.h>
@@ -11,7 +12,7 @@ namespace packs {
 
 namespace {
 
-constexpr uint8_t kFormatVersionMin = 1, kFormatVersionMax = 2;
+constexpr uint8_t kFormatVersionMin = 1, kFormatVersionMax = 3;
 constexpr size_t  kHeaderFixed   = 4 + 4 + 24 + 32;   // magic..name
 constexpr size_t  kMaxPackBytes  = 512 * 1024;
 
@@ -28,7 +29,11 @@ struct Loaded {
   uint8_t   cell = 0;
   uint8_t   frames[kPackStateCount] = {};
   uint16_t  frameMs[kPackStateCount] = {};
-  uint16_t  palette[256] = {};
+  uint16_t  palette[256] = {};    // the pack's own colours
+  uint16_t  skin[256] = {};       // what's drawn: morph + per-pet jitter
+  uint8_t   paletteLen = 0;
+  uint8_t   morphCount = 1;
+  uint16_t* morphPal = nullptr;   // morphCount * 256, 0 = natural colours
   uint8_t*  pixels = nullptr;     // all frames back to back
   uint32_t  firstFrame[kPackStateCount] = {};   // frame index of each state's first frame
 } g_pet;
@@ -59,8 +64,19 @@ struct Header {
   char     id[25], name[33];
   uint8_t  frames[kPackStateCount];
   uint16_t frameMs[kPackStateCount];
-  long     paletteOffset, pixelOffset;
+  long     paletteOffset, pixelOffset, tailOffset;
   uint32_t totalFrames;
+  uint8_t  version;
+};
+
+// Format v3 tail: colour morphs, then an optional egg sprite.
+struct Tail {
+  uint8_t morphCount = 0;
+  char    names[skins::kMaxMorphs][16] = {};
+  uint8_t weights[skins::kMaxMorphs] = {};
+  long    palOffset[skins::kMaxMorphs] = {};   // 0 = natural colours
+  uint8_t eggPalLen = 0, eggFrames = 0;   // frame 0 egg, frame 1 nest
+  long    eggPalOffset = 0, eggPixOffset = 0;
 };
 
 bool readHeader(FILE* f, long fileSize, Header& h) {
@@ -91,7 +107,61 @@ bool readHeader(FILE* f, long fileSize, Header& h) {
   h.paletteOffset = ftell(f);
   h.pixelOffset   = h.paletteOffset + 2L * h.paletteLen;
   long need = h.pixelOffset + (long)h.totalFrames * h.cell * h.cell;
-  if (fileSize != need) { setError("size doesn't match header"); return false; }
+  h.version = fixed[4];
+  h.tailOffset = need;
+  if (h.version >= 3 ? fileSize <= need : fileSize != need) { setError("size doesn't match header"); return false; }
+  return true;
+}
+
+// Reads the v3 tail. A v1/v2 pack has one natural morph and no egg.
+bool readTail(FILE* f, long fileSize, const Header& h, Tail& t) {
+  t = Tail();
+  if (h.version < 3) {
+    t.morphCount = 1;
+    strcpy(t.names[0], "Natural");
+    t.weights[0] = 1;
+    return true;
+  }
+  long pos = h.tailOffset;
+  auto bad = [&]() { setError("bad pack tail"); return false; };
+  uint8_t tag[5];
+  if (fseek(f, pos, SEEK_SET) != 0 || fread(tag, 1, 5, f) != 5 || memcmp(tag, "MRPH", 4) != 0) return bad();
+  t.morphCount = tag[4];
+  if (t.morphCount == 0 || t.morphCount > skins::kMaxMorphs) return bad();
+  pos += 5;
+  for (uint8_t m = 0; m < t.morphCount; ++m) {
+    uint8_t rec[18];
+    if (fread(rec, 1, 18, f) != 18) return bad();
+    memcpy(t.names[m], rec, 15); t.names[m][15] = 0;
+    t.weights[m] = rec[16] ? rec[16] : 1;
+    pos += 18;
+    if (rec[17]) {
+      t.palOffset[m] = pos;
+      pos += 2L * h.paletteLen;
+      if (pos > fileSize || fseek(f, pos, SEEK_SET) != 0) return bad();
+    }
+  }
+  uint8_t egg[5];
+  if (fread(egg, 1, 5, f) != 5 || memcmp(egg, "EGG", 4) != 0) return bad();
+  t.eggPalLen = egg[4];
+  pos += 5;
+  if (t.eggPalLen) {
+    t.eggPalOffset = pos;
+    uint8_t n = 0;
+    if (fseek(f, pos + 2L * t.eggPalLen, SEEK_SET) != 0 || fread(&n, 1, 1, f) != 1 || n == 0 || n > 2) return bad();
+    t.eggFrames = n;
+    t.eggPixOffset = pos + 2L * t.eggPalLen + 1;
+    pos = t.eggPixOffset + (long)n * h.cell * h.cell;
+  }
+  if (pos != fileSize) return bad();
+  return true;
+}
+
+bool readPal(FILE* f, long offset, uint8_t len, uint16_t* out) {
+  uint8_t raw[512];
+  if (fseek(f, offset, SEEK_SET) != 0 || fread(raw, 1, 2u * len, f) != 2u * len) return false;
+  for (uint16_t i = 0; i < len; ++i) out[i + 1] = (uint16_t)(raw[2 * i] | (raw[2 * i + 1] << 8));
+  out[0] = 0;
   return true;
 }
 
@@ -102,6 +172,7 @@ long fileSizeOf(const char* path) {
 
 void unload() {
   free(g_pet.pixels);
+  free(g_pet.morphPal);
   g_pet = Loaded();
 }
 
@@ -123,10 +194,24 @@ bool load(const char* id) {
     g_pet.pixels = ok ? (uint8_t*)malloc(bytes) : nullptr;
     ok = g_pet.pixels && fread(g_pet.pixels, 1, bytes, f) == bytes;
     if (!ok) setError("could not read frames");
+    Tail t;
+    if (ok) ok = readTail(f, size, h, t);
+    if (ok) {
+      g_pet.morphCount = t.morphCount;
+      g_pet.morphPal = (uint16_t*)calloc((size_t)t.morphCount * 256, sizeof(uint16_t));
+      ok = g_pet.morphPal != nullptr;
+      for (uint8_t m = 0; ok && m < t.morphCount; ++m) {
+        uint16_t* dst = g_pet.morphPal + (size_t)m * 256;
+        if (t.palOffset[m]) ok = readPal(f, t.palOffset[m], h.paletteLen, dst);
+        else memcpy(dst, g_pet.palette, sizeof g_pet.palette);
+      }
+    }
   }
   fclose(f);
   if (!ok) { unload(); return false; }
   g_pet.cell = h.cell;
+  g_pet.paletteLen = h.paletteLen;
+  memcpy(g_pet.skin, g_pet.palette, sizeof g_pet.skin);
   uint32_t first = 0;
   for (uint8_t s = 0; s < kPackStateCount; ++s) {
     g_pet.frames[s] = h.frames[s];
@@ -200,13 +285,18 @@ void begin() {
   }
 }
 
-static void drawFrame(M5Canvas& c, const uint8_t* px, const uint16_t* pal, int cell,
-                      int cx, int cy, int scale, bool flipX) {
-  const int x0 = cx - cell * scale / 2;
-  const int y0 = cy - cell * scale / 2;
-  // One fillRect per horizontal run of equal colour: a few hundred calls
-  // per frame instead of one per pixel.
+// Draws a cell centred on (cx, cy) at scaleQ/4 x (4 = 1x, 8 = 2x, 6 = 1.5x).
+// Fractional scales use nearest-neighbour: some source pixels get one more
+// screen pixel than others, which keeps the hard pixel-art edges.
+static void drawFrameQ(M5Canvas& c, const uint8_t* px, const uint16_t* pal, int cell,
+                       int cx, int cy, int scaleQ, bool flipX) {
+  const int size = cell * scaleQ / 4;
+  const int x0 = cx - size / 2;
+  const int y0 = cy - size / 2;
+  auto edge = [&](int i) { return i * scaleQ / 4; };
   for (int y = 0; y < cell; ++y) {
+    const int ry = edge(y), rh = edge(y + 1) - ry;
+    if (rh <= 0) continue;
     const uint8_t* row = px + y * cell;
     int x = 0;
     while (x < cell) {
@@ -214,44 +304,142 @@ static void drawFrame(M5Canvas& c, const uint8_t* px, const uint16_t* pal, int c
       int run = 1;
       while (x + run < cell && row[x + run] == idx) ++run;
       if (idx) {
-        const int dx = flipX ? cell - x - run : x;
-        c.fillRect(x0 + dx * scale, y0 + y * scale, run * scale, scale, pal[idx]);
+        const int sx = flipX ? cell - x - run : x;
+        const int rx = edge(sx), rw = edge(sx + run) - rx;
+        if (rw > 0) c.fillRect(x0 + rx, y0 + ry, rw, rh, pal[idx]);
       }
       x += run;
     }
   }
 }
 
-namespace {
-struct Preview { char id[25]; uint8_t cell; uint16_t pal[256]; uint8_t* px; };
-Preview g_prev[kMaxPacks] = {};
+static void drawFrame(M5Canvas& c, const uint8_t* px, const uint16_t* pal, int cell,
+                      int cx, int cy, int scale, bool flipX) {
+  drawFrameQ(c, px, pal, cell, cx, cy, scale * 4, flipX);
 }
 
-void drawPreview(M5Canvas& c, uint8_t i, int cx, int cy, int scale) {
-  if (i >= g_count) return;
+namespace {
+// First idle frame, morph palettes and egg of an installed pack, for pickers
+// and the den. Loaded on first use.
+struct Preview {
+  char      id[25];
+  uint8_t   cell, paletteLen, morphCount;
+  uint16_t  pal[256];
+  uint16_t* morphPal;       // morphCount * 256
+  uint8_t*  px;
+  Tail      tail;
+  uint16_t  eggPal[256];
+  uint8_t*  eggPx;
+};
+Preview g_prev[kMaxPacks] = {};
+
+int indexOf(const char* id) {
+  for (uint8_t i = 0; i < g_count; ++i) if (strcmp(g_list[i].id, id) == 0) return i;
+  return -1;
+}
+
+Preview* preview(uint8_t i) {
+  if (i >= g_count) return nullptr;
   Preview& p = g_prev[i];
-  if (!p.px || strcmp(p.id, g_list[i].id) != 0) {
-    free(p.px);
-    p = Preview{};
-    String path = packPath(g_list[i].id);
-    long size = fileSizeOf(path.c_str());
-    FILE* f = size > 0 ? fopen(path.c_str(), "rb") : nullptr;
-    if (!f) return;
-    Header h;
-    bool ok = readHeader(f, size, h);
-    uint8_t raw[512];
-    if (ok) ok = fread(raw, 1, 2u * h.paletteLen, f) == 2u * h.paletteLen;
-    if (ok) {
-      for (uint16_t k = 0; k < h.paletteLen; ++k) p.pal[k + 1] = (uint16_t)(raw[2 * k] | (raw[2 * k + 1] << 8));
-      p.px = (uint8_t*)malloc((size_t)h.cell * h.cell);
-      ok = p.px && fread(p.px, 1, (size_t)h.cell * h.cell, f) == (size_t)h.cell * h.cell;
-    }
-    fclose(f);
-    if (!ok) { free(p.px); p.px = nullptr; return; }
-    p.cell = h.cell;
-    strcpy(p.id, g_list[i].id);
+  if (p.px && strcmp(p.id, g_list[i].id) == 0) return &p;
+  free(p.px); free(p.morphPal); free(p.eggPx);
+  p = Preview{};
+  String path = packPath(g_list[i].id);
+  long size = fileSizeOf(path.c_str());
+  FILE* f = size > 0 ? fopen(path.c_str(), "rb") : nullptr;
+  if (!f) return nullptr;
+  Header h;
+  bool ok = readHeader(f, size, h);
+  if (ok) ok = readPal(f, h.paletteOffset, h.paletteLen, p.pal);
+  if (ok) {
+    p.px = (uint8_t*)malloc((size_t)h.cell * h.cell);
+    ok = p.px && fseek(f, h.pixelOffset, SEEK_SET) == 0 &&
+         fread(p.px, 1, (size_t)h.cell * h.cell, f) == (size_t)h.cell * h.cell;
   }
-  drawFrame(c, p.px, p.pal, p.cell, cx, cy, scale, false);
+  if (ok) ok = readTail(f, size, h, p.tail);
+  if (ok) {
+    p.morphCount = p.tail.morphCount;
+    p.morphPal = (uint16_t*)calloc((size_t)p.morphCount * 256, sizeof(uint16_t));
+    ok = p.morphPal != nullptr;
+    for (uint8_t m = 0; ok && m < p.morphCount; ++m) {
+      uint16_t* dst = p.morphPal + (size_t)m * 256;
+      if (p.tail.palOffset[m]) ok = readPal(f, p.tail.palOffset[m], h.paletteLen, dst);
+      else memcpy(dst, p.pal, sizeof p.pal);
+    }
+  }
+  if (ok && p.tail.eggPalLen) {
+    const size_t bytes = (size_t)p.tail.eggFrames * h.cell * h.cell;
+    p.eggPx = (uint8_t*)malloc(bytes);
+    ok = p.eggPx && readPal(f, p.tail.eggPalOffset, p.tail.eggPalLen, p.eggPal) &&
+         fseek(f, p.tail.eggPixOffset, SEEK_SET) == 0 && fread(p.eggPx, 1, bytes, f) == bytes;
+  }
+  fclose(f);
+  if (!ok) { free(p.px); free(p.morphPal); free(p.eggPx); p = Preview{}; return nullptr; }
+  p.cell = h.cell;
+  p.paletteLen = h.paletteLen;
+  strcpy(p.id, g_list[i].id);
+  return &p;
+}
+
+void skinFor(const uint16_t* morphPal, uint8_t len, uint32_t seed, uint16_t* out) {
+  out[0] = 0;
+  skins::jitter(morphPal + 1, out + 1, len, seed);
+}
+}  // namespace
+
+void drawPreview(M5Canvas& c, uint8_t i, int cx, int cy, int scale) {
+  Preview* p = preview(i);
+  if (p) drawFrame(c, p->px, p->pal, p->cell, cx, cy, scale, false);
+}
+
+void drawPetPreview(M5Canvas& c, const char* id, uint8_t morph, uint32_t seed,
+                    int cx, int cy, int scaleQ) {
+  const int i = indexOf(id);
+  Preview* p = i >= 0 ? preview((uint8_t)i) : nullptr;
+  if (!p) return;
+  if (morph >= p->morphCount) morph = 0;
+  uint16_t pal[256];
+  skinFor(p->morphPal + (size_t)morph * 256, p->paletteLen, seed, pal);
+  drawFrameQ(c, p->px, pal, p->cell, cx, cy, scaleQ, false);
+}
+
+uint8_t morphsOf(const char* id, uint8_t* weights) {
+  const int i = indexOf(id);
+  Preview* p = i >= 0 ? preview((uint8_t)i) : nullptr;
+  if (!p) return 0;
+  if (weights) memcpy(weights, p->tail.weights, p->morphCount);
+  return p->morphCount;
+}
+
+const char* morphName(const char* id, uint8_t morph) {
+  const int i = indexOf(id);
+  Preview* p = i >= 0 ? preview((uint8_t)i) : nullptr;
+  if (!p || morph >= p->morphCount) return "";
+  return p->tail.names[morph];
+}
+
+bool hasEgg(const char* id) {
+  const int i = indexOf(id);
+  Preview* p = i >= 0 ? preview((uint8_t)i) : nullptr;
+  return p && p->eggPx;
+}
+
+void drawNest(M5Canvas& c, const char* id, int cx, int cy, int scaleQ) {
+  const int i = indexOf(id);
+  Preview* p = i >= 0 ? preview((uint8_t)i) : nullptr;
+  if (p && p->eggPx && p->tail.eggFrames > 1)
+    drawFrameQ(c, p->eggPx + (size_t)p->cell * p->cell, p->eggPal, p->cell, cx, cy, scaleQ, false);
+}
+
+void drawEgg(M5Canvas& c, const char* id, int cx, int cy, int scaleQ) {
+  const int i = indexOf(id);
+  Preview* p = i >= 0 ? preview((uint8_t)i) : nullptr;
+  if (!p) return;
+  if (p->eggPx) { drawFrameQ(c, p->eggPx, p->eggPal, p->cell, cx, cy, scaleQ, false); return; }
+  // No egg art in this pack: a plain speckled egg.
+  const int r = 9 * scaleQ / 4, h = 12 * scaleQ / 4;
+  c.fillEllipse(cx, cy + 2, r, h, lgfx::color565(0xFF, 0xF4, 0xDC));
+  c.drawEllipse(cx, cy + 2, r, h, lgfx::color565(0x1E, 0x28, 0x50));
 }
 
 bool hasState(PetState state) {
@@ -270,15 +458,26 @@ static PetState fallback(PetState s) {
   }
 }
 
-void drawActive(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, int scale,
-                bool flipX) {
+void setSkin(uint8_t morph, uint32_t seed) {
+  if (!g_pet.ok) return;
+  if (morph >= g_pet.morphCount) morph = 0;
+  skinFor(g_pet.morphPal + (size_t)morph * 256, g_pet.paletteLen, seed, g_pet.skin);
+}
+
+void drawActiveQ(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, int scaleQ,
+                 bool flipX) {
   if (!g_pet.ok) return;
   if (!hasState(state)) state = fallback(state);
   uint8_t s = (uint8_t)state < kPackStateCount ? (uint8_t)state : 0;
   uint8_t fi = (uint8_t)((now_ms / g_pet.frameMs[s]) % g_pet.frames[s]);
   const int cell = g_pet.cell;
   const uint8_t* px = g_pet.pixels + (size_t)(g_pet.firstFrame[s] + fi) * cell * cell;
-  drawFrame(c, px, g_pet.palette, cell, cx, cy, scale, flipX);
+  drawFrameQ(c, px, g_pet.skin, cell, cx, cy, scaleQ, flipX);
+}
+
+void drawActive(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, int scale,
+                bool flipX) {
+  drawActiveQ(c, cx, cy, state, now_ms, scale * 4, flipX);
 }
 
 bool installFromFile(const char* tmpPath) {

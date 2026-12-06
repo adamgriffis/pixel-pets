@@ -36,6 +36,12 @@ constexpr uint8_t  kBedBelow        = 40;     // energy
 
 uint8_t drainPerHour(Pace p);
 
+// First-hatch hints shown in the message strip. Each states a rule above;
+// test_growth checks the rules so a change breaks the test.
+constexpr const char* kHintCare  = "FEED, CLEAN AND PLAY WITH ME TO GROW!";  // needMet: Feed, Clean, Play
+constexpr const char* kHintDaily = "VISIT ME EVERY DAY!";                    // the meter drains each day
+constexpr const char* kHintSleep = "I GROW WHILE I SLEEP AT NIGHT.";         // no drain at night
+
 // The growth part of a pet. Fits in the roster record.
 struct State {
   Stage    stage     = Stage::Egg;

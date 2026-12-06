@@ -14,6 +14,8 @@ Optional per pet (format v3 tail):
         Real colour variants. A morph sheet is the pet's sheet with only colours
         changed; the first entry is the natural colours (no sheet).
     "egg": "eggs/wolf.png"   64x64 egg sprite shown before hatching.
+    "nest": "eggs/nest.png"  optional nest drawn over the egg's lower part
+                             (64 wide, bottom-aligned in the cell).
 
 Each sheet is an RGBA PNG: one row per state in the order above, frames
 left-aligned. Pixels with alpha < 128 are transparent. Colours are reduced
@@ -138,16 +140,23 @@ def build_tail(meta, frames_of, base_pixels, ncol, cell, src_dir):
             tail += b"".join(struct.pack("<H", c) for c in pal)
     tail += b"EGG\0"
     if egg:
-        img = Image.open(src_dir / egg).convert("RGBA")
-        if img.size != (cell, cell):
-            sys.exit(f"egg {egg} must be {cell}x{cell}")
-        px = [rgb565(r, g, b) if a >= 128 else None for r, g, b, a in img.getdata()]
+        imgs = [Image.open(src_dir / egg).convert("RGBA")]
+        if meta.get("nest"):
+            nest = Image.open(src_dir / meta["nest"]).convert("RGBA")
+            frame = Image.new("RGBA", (cell, cell))
+            frame.paste(nest, (0, cell - nest.size[1]))
+            imgs.append(frame)
+        for img in imgs:
+            if img.size != (cell, cell):
+                sys.exit(f"egg {egg} must be {cell}x{cell}")
+        px = [rgb565(r, g, b) if a >= 128 else None for img in imgs for r, g, b, a in img.getdata()]
         cols = sorted({c for c in px if c is not None}, key=lambda c: -px.count(c))
         if len(cols) > 255:
             sys.exit(f"egg {egg} has more than 255 colours")
         index = {c: i + 1 for i, c in enumerate(cols)}
         tail.append(len(cols))
         tail += b"".join(struct.pack("<H", c) for c in cols)
+        tail.append(len(imgs))
         tail += bytes(0 if c is None else index[c] for c in px)
     else:
         tail.append(0)
