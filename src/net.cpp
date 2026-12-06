@@ -1775,7 +1775,7 @@ static void parentHandleStay() {
   g_parentLastReqMs = millis();
   g_parentStayOn    = g_parentWeb.arg("on") == "1";
   Preferences p;
-  if (p.begin("pixel", false)) { p.putBool("fnd", g_parentStayOn); p.end(); }
+  if (p.begin("pixel", false)) { p.putBool("stw", g_parentStayOn); p.end(); }
   WiFi.setSleep(g_parentStayOn);
   g_parentWeb.sendHeader("Location", "/", true);
   g_parentWeb.send(303, "text/plain", "");
@@ -1870,7 +1870,7 @@ bool parentServerStayOn() { return g_parentStayOn; }
 
 void parentServerBootStart() {
   Preferences p;
-  if (p.begin("pixel", true)) { g_parentStayOn = p.getBool("fnd", false); p.end(); }
+  if (p.begin("pixel", true)) { g_parentStayOn = p.getBool("stw", false); p.end(); }
   if (g_parentStayOn) parentServerEnable();
 }
 
