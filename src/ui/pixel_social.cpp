@@ -237,22 +237,28 @@ void drawDemoFace(M5Canvas& c, int cx, int cy, int w, uint32_t now) {
 }
 }  // namespace
 
-void drawCamera(M5Canvas& c, const View& v) {
+void drawCameraFrame(M5Canvas& c, const View& v) {
   const uint32_t now = v.now;
   if (v.hasCamera && v.drawPreview) {
     v.drawPreview(c);
-  } else {
-    // Simulator: a pretend kid in front of the scene.
-    pixel_art::drawScene(c, sceneFor(v), pixel_art::Tint::Day);
-    const int fx = kW / 2 + (int)(sinf(now / 900.0f) * 14), fy = 150 + (int)(sinf(now / 600.0f) * 5);
-    drawDemoFace(c, fx, fy, 96, now);
-    if (g_filterOn) pixel_art::drawFaceFilter(c, v.petId, fx, fy, 96, now);
+    if (g_filterOn && v.faceFound) pixel_art::drawFaceFilter(c, v.petId, v.faceX, v.faceY, v.faceW, now);
+    return;
+  }
+  // Simulator: a pretend kid in front of the scene.
+  pixel_art::drawScene(c, sceneFor(v), pixel_art::Tint::Day);
+  const int fx = kW / 2 + (int)(sinf(now / 900.0f) * 14), fy = 150 + (int)(sinf(now / 600.0f) * 5);
+  drawDemoFace(c, fx, fy, 96, now);
+  if (g_filterOn) pixel_art::drawFaceFilter(c, v.petId, fx, fy, 96, now);
+}
+
+void drawCamera(M5Canvas& c, const View& v) {
+  const uint32_t now = v.now;
+  drawCameraFrame(c, v);
+  if (!v.hasCamera) {
     c.fillRect(64, 36, kW - 128, 16, kWhite);
     c.drawRect(64, 36, kW - 128, 16, kInk);
     label(c, "PRETEND FACE (SIM)", kW / 2, 44, middle_center, true);
   }
-  if (v.hasCamera && g_filterOn && v.faceFound)
-    pixel_art::drawFaceFilter(c, v.petId, v.faceX, v.faceY, v.faceW, now);
   // Viewfinder corners.
   for (int k = 0; k < 4; ++k) {
     const int x = k % 2 ? kW - 14 : 10, y = k / 2 ? 228 : 34, dx = k % 2 ? -1 : 1, dy = k / 2 ? -1 : 1;
@@ -284,7 +290,7 @@ void drawCamera(M5Canvas& c, const View& v) {
   if (v.cameraSaving && now - g_flashMs > 180) {
     c.fillRect(40, 110, kW - 80, 40, v.cameraSavedOk ? lgfx::color565(220, 250, 220) : kWhite);
     c.drawRect(40, 110, kW - 80, 40, kInk);
-    label(c, v.cameraSavedOk ? "SAVED!" : v.hasCamera ? "OOPS, TRY AGAIN" : "NO CAMERA HERE",
+    label(c, v.cameraSavedOk ? "SAVED!" : "OOPS, TRY AGAIN",
           kW / 2, 130, middle_center, true);
   }
 }

@@ -127,5 +127,8 @@ void    adoptReason(const View& v, char* out, size_t n);
 // Boot splash: the pet's home scene, the wordmark dropping in and the pet
 // walking on. `progress` 0..1 fills the heart bar; `status` sits below it.
 void    drawSplash(M5Canvas& c, uint32_t elapsedMs, float progress, const char* status);
+// The camera image a photo keeps: preview (or the simulator's pretend face)
+// plus the pet ears, without buttons.
+void    drawCameraFrame(M5Canvas& c, const View& v);
 
 }  // namespace pixel_app

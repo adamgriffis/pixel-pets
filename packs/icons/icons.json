@@ -1,0 +1,21 @@
+{
+  "size": 18,
+  "sheet": "icons.png",
+  "order": [
+    "feed",
+    "play",
+    "clean",
+    "sleep",
+    "gather",
+    "games",
+    "friends",
+    "camera",
+    "timer",
+    "travel",
+    "settings",
+    "menu",
+    "care",
+    "info",
+    "medicine"
+  ]
+}

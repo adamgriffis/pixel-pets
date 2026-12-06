@@ -41,6 +41,9 @@
 #include "owner.h"
 #include "growth_logic.h"
 #endif
+#if defined(TARGET_SIM)
+#include "../sim/sim_photos.h"
+#endif
 
 #if TARGET_HAS_LLM
 // ─── Voice — System-Prompt ──────────────────────────────────────────────────
@@ -4743,6 +4746,12 @@ static pixel_app::View pixelView(uint32_t now) {
   v.faceX         = (int16_t)g_face.x;
   v.faceY         = (int16_t)g_face.y;
   v.faceW         = (int16_t)g_face.w;
+#elif defined(TARGET_SIM)
+  v.cameraSaving  = g_pet.cameraSaveOverlay &&
+                    (int32_t)(g_pet.cameraSaveOverlayUntilMs - now) > 0;
+  v.cameraSavedOk = g_pet.cameraSavedOk;
+  v.photoCount    = sim_photos::count();
+  v.drawPhoto     = sim_photos::draw;
 #endif
   v.stepsToday    = steps::today();
   v.stepsPerTreat = kStepsPerTreat;
@@ -5086,6 +5095,29 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
     case Cmd::PhotoDelete:
       photo_store::deleteByDisplayIndex((uint8_t)c.arg);
       pixelPhotoCacheClear();
+      break;
+#elif defined(TARGET_SIM)
+    case Cmd::CameraShutter: {
+      // No camera: the photo is the pretend face the camera screen shows.
+      M5Canvas frame(&M5.Display);
+      frame.setColorDepth(16);
+      bool ok = frame.createSprite(240, 320);
+      if (ok) { pixel_app::drawCameraFrame(frame, pixelView(now)); ok = sim_photos::save(frame); }
+      frame.deleteSprite();
+      g_pet.cameraSaveOverlay        = true;
+      g_pet.cameraSaveOverlayUntilMs = now + 1500;
+      g_pet.cameraSavedOk            = ok;
+      if (ok) playSound(Sound::Love);
+      break;
+    }
+    case Cmd::PhotoDelete:
+      sim_photos::remove((uint8_t)c.arg);
+      break;
+    case Cmd::CameraOpen:
+      g_pet.cameraSaveOverlay = false;
+      break;
+    case Cmd::CameraClose:
+    case Cmd::PhotoView:
       break;
 #else
     case Cmd::CameraOpen:

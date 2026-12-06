@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the item icon atlas (/fs/items.pxit) from an icon strip.
+"""Build an icon atlas (/fs/items.pxit, /fs/icons*.pxit) from an icon strip.
 
     tools/make_items.py packs/items/items.json -o build/items.pxit
 

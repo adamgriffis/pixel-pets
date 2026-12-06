@@ -14,7 +14,9 @@ if {"buildfs", "uploadfs", "uploadfsota"} & set(COMMAND_LINE_TARGETS):  # noqa: 
                                 ("make_scene.py", "packs/scenes/scenes.json", "scenes")):
         subprocess.check_call([sys.executable, str(root / "tools" / tool),
                                str(root / manifest), "-o", str(out / sub)])
-    subprocess.check_call([sys.executable, str(root / "tools" / "make_items.py"),
-                           str(root / "packs/items/items.json"), "-o", str(out / "items.pxit")])
+    for manifest, name in (("packs/items/items.json", "items.pxit"), ("packs/icons/icons.json", "icons.pxit"),
+                           ("packs/icons/icons36.json", "icons36.pxit")):
+        subprocess.check_call([sys.executable, str(root / "tools" / "make_items.py"),
+                               str(root / manifest), "-o", str(out / name)])
     subprocess.check_call([sys.executable, str(root / "tools" / "make_animals.py"),
                            str(root / "packs/animals/animals.json"), "-o", str(out / "animals")])
