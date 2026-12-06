@@ -34,6 +34,21 @@ git log --format="%an %ae" | sort -u
 
 to see the breakdown.
 
+## Animal album photos
+
+The album photos in `packs/animals/photos/` come from Wikimedia Commons. Each one is cropped to 200x150 and lightly sharpened. The crops are shared under the same licence as the original photo. The device shows each photo's author and licence on its album card.
+
+| Species | Photo | Author | Licence |
+|---|---|---|---|
+| gray_wolf | [Eurasian wolf 2](https://commons.wikimedia.org/wiki/File:Eurasian_wolf_2.jpg) | Mas3cf | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| red_wolf | [Red wolf](https://commons.wikimedia.org/wiki/File:Red_wolf_(4531335218).jpg) | LaggedOnUser (via Flickr) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) |
+| arctic_wolf | [Arctic Wolf in Aulavik National Park 04 (cropped)](https://commons.wikimedia.org/wiki/File:Arctic_Wolf_in_Aulavik_National_Park_04_(cropped).jpg) | Stephan Sprinz | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| leafcutter_ant | [Atta cephalotes (leaf-cutter ants), Wilhelma Zoo](https://commons.wikimedia.org/wiki/File:Atta_cephalotes-pjt.jpg) | Pjt56 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| garden_ant | [Black Garden Ant tending Citrus Mealybug](https://commons.wikimedia.org/wiki/File:Black_Garden_Ant_tending_Citrus_Mealybug_(16063538972).jpg) | Katja Schulz | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| bearded_dragon | [Bartagame (fcm)](https://commons.wikimedia.org/wiki/File:Bartagame_(fcm).jpg) | Frank C. Müller | [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/) |
+| bufflehead_duck | [Bufflehead (male)](https://commons.wikimedia.org/wiki/File:Bufflehead_(male)_(16255698348).jpg) | Don Faulkner | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) |
+| prairie_dog | [Prairie dog Theodore Roosevelt NP ND1](https://commons.wikimedia.org/wiki/File:Prairie_dog_Theodore_Roosevelt_NP_ND1.jpg) | Acroterion | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+
 ## In-app credits
 
 The pet itself shows a credits screen via **Settings → Credits**. It mirrors this file but in the kid's tone — what the pet thinks of its makers, basically.

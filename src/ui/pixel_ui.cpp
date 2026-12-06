@@ -1,0 +1,211 @@
+#include "pixel_ui.h"
+#include "font_silkscreen8.h"
+#include "font_silkscreen_bold8.h"
+#include <string.h>
+
+namespace pixel_ui {
+
+namespace {
+
+// 9x9 icons, one string per row, '#' = ink pixel.
+const char* const kIcons[][9] = {
+  /* Heart */    {".##...##.", "####.####", "#########", "#########", ".#######.", "..#####..", "...###...", "....#....", "........."},
+  /* Menu */     {".........", "#########", "#########", ".........", "#########", "#########", ".........", "#########", "#########"},
+  /* Info */     {"..#####..", ".##...##.", "##..#..##", "##.....##", "##..#..##", "##..#..##", "##..#..##", ".##...##.", "..#####.."},
+  /* Feed */     {"....#....", "...#.....", "..#####..", ".#######.", "#########", "#########", "#########", ".#######.", "..##.##.."},
+  /* Play */     {"..#####..", ".#..#..#.", "#...#...#", "#########", "#...#...#", "#...#...#", ".#..#..#.", "..#####..", "........."},
+  /* Clean */    {"......##.", ".....##..", "....##...", "...##....", "..###....", ".#####...", "#######..", "#.#.#.#..", "........."},
+  /* Sleep */    {"...######", "......##.", ".....##..", "....##...", "######...", "....####.", ".....##..", "....##...", "...####.."},
+  /* Medicine */ {"...###...", "...###...", "...###...", "#########", "#########", "#########", "...###...", "...###...", "...###..."},
+  /* Games */    {".........", ".#######.", "##.###.##", "#...#.#.#", "##.###.##", "#########", "##.....##", "#.......#", "........."},
+  /* Travel */   {"...###...", "..#...#..", "..#.#.#..", "..#...#..", "...#.#...", "...#.#...", "....#....", "....#....", "#########"},
+  /* Friends */  {".##...##.", "#..#.#..#", "#..#.#..#", ".##...##.", ".........", "####.####", "#..#.#..#", "#..#.#..#", "........."},
+  /* Timer */    {"...###...", ".##...##.", "#...#...#", "#...#...#", "#...###.#", "#.......#", "#.......#", ".##...##.", "...###..."},
+  /* Settings */ {"...#.#...", ".#######.", "###...###", ".#.....#.", ".#..#..#.", ".#.....#.", "###...###", ".#######.", "...#.#..."},
+  /* Back */     {"....#....", "...##....", "..###....", ".########", "#########", ".########", "..###....", "...##....", "....#...."},
+  /* Basket */   {"..#####..", ".#.....#.", "#.......#", "#########", "#.#.#.#.#", "##.#.#.##", ".#.#.#.#.", ".##.#.##.", "..#####.."},
+  /* Music */    {"...######", "...######", "...#....#", "...#....#", "...#....#", ".###..###", "####.####", "####.####", ".##...##."},
+  /* Trophy */   {"#########", "#.#####.#", "#.#####.#", ".#.###.#.", "..#####..", "...###...", "....#....", "...###...", "..#####.."},
+  /* Camera */   {".........", "..###....", "#########", "#...#...#", "#..#.#..#", "#.#...#.#", "#..#.#..#", "#...#...#", "#########"},
+};
+
+void segmentedRect(M5Canvas& c, int x, int y, int w, int h, uint16_t fill, uint16_t edge) {
+  c.fillRect(x, y, w, h, fill);
+  c.drawRect(x, y, w, h, edge);
+}
+
+}  // namespace
+
+int navHeight(const M5Canvas& c) { return c.height() > c.width() ? 44 : 40; }
+
+void setFont(M5Canvas& c, bool bold) {
+  c.setFont(bold ? &SilkscreenBold8 : &Silkscreen8);
+  c.setTextSize(1);
+  c.setTextWrap(false);
+}
+
+int textWidth(M5Canvas& c, const char* s, bool bold) {
+  setFont(c, bold);
+  return c.textWidth(s);
+}
+
+void shadowText(M5Canvas& c, const char* s, int x, int y, uint16_t col, uint16_t shadow, textdatum_t datum) {
+  c.setTextDatum(datum);
+  c.setTextColor(shadow);
+  c.drawString(s, x + 1, y + 1);
+  c.setTextColor(col);
+  c.drawString(s, x, y);
+}
+
+void icon(M5Canvas& c, Icon which, int x, int y, uint16_t col, int scale) {
+  const char* const* rows = kIcons[(int)which];
+  for (int r = 0; r < kIconSize; ++r) {
+    const char* row = rows[r];
+    for (int k = 0; k < kIconSize; ++k) {
+      if (row[k] != '#') continue;
+      int run = 1;
+      while (k + run < kIconSize && row[k + run] == '#') ++run;
+      c.fillRect(x + k * scale, y + r * scale, run * scale, scale, col);
+      k += run - 1;
+    }
+  }
+}
+
+void statusBar(M5Canvas& c, const char* timeText, int batteryPct, bool charging) {
+  const int W = c.width();
+  setFont(c);
+  shadowText(c, timeText, 5, 3);
+  char pct[8];
+  snprintf(pct, sizeof pct, "%d%%", batteryPct < 0 ? 0 : batteryPct > 100 ? 100 : batteryPct);
+  // Battery: 13x7 body + 2x3 nub, fill proportional.
+  const int bx = W - 19, by = 3;
+  c.drawRect(bx + 1, by + 1, 13, 7, kInk);           // shadow
+  c.drawRect(bx, by, 13, 7, kWhite);
+  c.fillRect(bx + 13, by + 2, 2, 3, kWhite);
+  int fw = (batteryPct * 9 + 50) / 100;
+  if (fw > 0) c.fillRect(bx + 2, by + 2, fw, 3, batteryPct <= 15 ? kBatteryLow : kBattery);
+  if (charging) c.fillRect(bx + 6, by + 1, 1, 5, kInk);
+  shadowText(c, pct, bx - 4, 3, kWhite, kInk, top_right);
+}
+
+void heartMeter(M5Canvas& c, int x, int y, int filled, int segments) {
+  icon(c, Icon::Heart, x + 1, y + 1, kInk);
+  icon(c, Icon::Heart, x, y, kHeart);
+  const int segW = 5, gap = 1;
+  const int bx = x + 12;
+  const int w = segments * (segW + gap) + 1;
+  c.fillRect(bx, y, w, 9, kInk);
+  for (int i = 0; i < segments; ++i) {
+    c.fillRect(bx + 1 + i * (segW + gap), y + 1, segW, 7, i < filled ? kHeart : kTrack);
+  }
+}
+
+void bubble(M5Canvas& c, int x, int y, const char* text, bool withHeart) {
+  const int tw = textWidth(c, text, true);
+  const int w = tw + 10 + (withHeart ? 12 : 0);
+  const int h = 15;
+  segmentedRect(c, x, y, w, h, kWhite, kInk);
+  // Tail: a 4-step staircase under the left edge.
+  for (int i = 0; i < 4; ++i) {
+    c.drawFastHLine(x + 5, y + h - 1 + i, 6 - i * 2 > 0 ? 6 - i * 2 + 1 : 1, kWhite);
+    c.drawPixel(x + 4, y + h - 1 + i, kInk);
+    c.drawPixel(x + 5 + (6 - i * 2 > 0 ? 6 - i * 2 + 1 : 1), y + h - 1 + i, kInk);
+  }
+  c.drawFastHLine(x + 5, y + h - 1, 7, kWhite);
+  c.setTextDatum(top_left);
+  c.setTextColor(kInk);
+  c.drawString(text, x + 5, y + 4);
+  if (withHeart) icon(c, Icon::Heart, x + 5 + tw + 2, y + 3, kHeart);
+}
+
+void messageStrip(M5Canvas& c, int y, const char* text) {
+  c.fillRect(0, y, c.width(), kStripH, kInk);
+  setFont(c);
+  shadowText(c, text, c.width() / 2, y + 3, kCream, 0x0000, top_center);
+}
+
+static const char* const kNavLabelsEn[3] = {"MENU", "CARE", "INFO"};
+
+void navBar(M5Canvas& c, Nav pressed, const char* const labels[3]) {
+  if (!labels) labels = kNavLabelsEn;
+  const int W = c.width(), H = c.height(), nh = navHeight(c), y = H - nh;
+  c.fillRect(0, y, W, nh, kBar);
+  c.drawFastHLine(0, y, W, kInk);
+  setFont(c);
+  static const Icon icons[3] = {Icon::Menu, Icon::Heart, Icon::Info};
+  for (int i = 0; i < 3; ++i) {
+    const int x0 = i * W / 3, x1 = (i + 1) * W / 3, cx = (x0 + x1) / 2;
+    if ((int)pressed == i) c.fillRect(x0, y + 1, x1 - x0, nh - 1, kBarLine);
+    if (i) c.drawFastVLine(x0, y + 6, nh - 12, kBarLine);
+    icon(c, icons[i], cx - kIconSize, y + 6, i == 1 ? kHeart : kInk, 2);
+    c.setTextDatum(bottom_center);
+    c.setTextColor(kInk);
+    c.drawString(labels[i], cx, H - 3);
+  }
+}
+
+Nav navHit(const M5Canvas& c, int x, int y) {
+  if (y < c.height() - navHeight(c)) return Nav::None;
+  int i = x * 3 / c.width();
+  return i < 0 ? Nav::Menu : i > 2 ? Nav::Info : (Nav)i;
+}
+
+namespace {
+struct PanelGeom { int x, y, w, h, tileW, tileH, top; };
+PanelGeom panelGeom(const M5Canvas& c, int count, float progress) {
+  PanelGeom g;
+  const int rows = count > 3 ? 2 : 1;
+  g.w = c.width();
+  g.tileW = (g.w - 8) / 3;
+  g.tileH = c.height() > c.width() ? 50 : 40;
+  g.h = 18 + rows * (g.tileH + 4) + 4;
+  g.x = 0;
+  const int bottom = c.height() - navHeight(c);
+  g.y = bottom - (int)(g.h * (progress < 0 ? 0 : progress > 1 ? 1 : progress));
+  g.top = g.y + 18;
+  return g;
+}
+}  // namespace
+
+void panel(M5Canvas& c, const char* title, const Tile* tiles, int count, float progress,
+           int pressed) {
+  if (count > 6) count = 6;
+  PanelGeom g = panelGeom(c, count, progress);
+  const int bottom = c.height() - navHeight(c);
+  c.setClipRect(0, 0, c.width(), bottom);
+  c.fillRect(g.x, g.y, g.w, g.h, kBar);
+  c.drawFastHLine(g.x, g.y, g.w, kInk);
+  // Title + Back tab.
+  setFont(c, true);
+  c.setTextDatum(top_left);
+  c.setTextColor(kInk);
+  c.drawString(title, 6, g.y + 5);
+  icon(c, Icon::Back, g.w - 16, g.y + 4, kInk);
+  for (int i = 0; i < count; ++i) {
+    const int col = i % 3, row = i / 3;
+    const int tx = 4 + col * g.tileW, ty = g.top + row * (g.tileH + 4);
+    const Tile& t = tiles[i];
+    const uint16_t ink = t.enabled ? kInk : kTileDim;
+    segmentedRect(c, tx + 1, ty, g.tileW - 2, g.tileH, i == pressed ? kBarLine : kWhite, ink);
+    icon(c, t.icon, tx + g.tileW / 2 - kIconSize, ty + 5, t.icon == Icon::Heart ? kHeart : ink, 2);
+    setFont(c);
+    c.setTextDatum(bottom_center);
+    c.setTextColor(ink);
+    c.drawString(t.label, tx + g.tileW / 2, ty + g.tileH - 3);
+  }
+  c.clearClipRect();
+}
+
+int panelHit(const M5Canvas& c, int count, int x, int y) {
+  if (count > 6) count = 6;
+  PanelGeom g = panelGeom(c, count, 1.0f);
+  if (y >= g.y && y < g.y + 18 && x >= g.w - 30) return -2;
+  for (int i = 0; i < count; ++i) {
+    const int col = i % 3, row = i / 3;
+    const int tx = 4 + col * g.tileW, ty = g.top + row * (g.tileH + 4);
+    if (x >= tx && x < tx + g.tileW && y >= ty && y < ty + g.tileH) return i;
+  }
+  return -1;
+}
+
+}  // namespace pixel_ui

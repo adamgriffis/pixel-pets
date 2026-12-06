@@ -1,0 +1,92 @@
+{
+  "_note": "Kid-friendly species facts and habitat facts. One fact per pet is shown each day; habitat facts show on arrival in Travel. Keep each fact under ~110 characters so it fits the fact card.",
+  "pets": {
+    "gray_wolf": [
+      "Wolves live and hunt together in family groups called packs.",
+      "A wolf's howl can be heard up to 6 miles away.",
+      "Wolf pups are born with their eyes closed and can't hear yet.",
+      "A hungry wolf can eat about 20 pounds of meat in one meal.",
+      "Wolves have 42 teeth. You have 32 when you're grown up!",
+      "Gray wolves are the biggest wild members of the dog family.",
+      "Wolves can run about 35 miles per hour for a short sprint.",
+      "Pet dogs came from wolves a very long time ago.",
+      "Wolves walk on their toes, which helps them run fast."
+    ],
+    "red_wolf": [
+      "Red wolves are one of the rarest wolves in the whole world.",
+      "Wild red wolves live in just one place: eastern North Carolina.",
+      "Red wolves are smaller than gray wolves but bigger than coyotes.",
+      "Red wolves almost disappeared. Zoos helped save them!",
+      "Red wolves are shy and like to be busy at night and at dawn.",
+      "Red wolves have reddish fur behind their ears and on their legs.",
+      "Red wolves eat rabbits, raccoons and sometimes deer.",
+      "A red wolf family usually has 5 to 8 wolves."
+    ],
+    "arctic_wolf": [
+      "Arctic wolves live in the far north of Canada and Greenland.",
+      "White fur helps arctic wolves hide in the snow.",
+      "Where arctic wolves live, winter can stay dark for months.",
+      "Arctic wolves have small round ears to keep heat in.",
+      "In winter, arctic wolves grow two thick layers of fur.",
+      "Arctic wolves hunt musk oxen and arctic hares.",
+      "Arctic wolves can stay warm when it's 50 degrees below zero."
+    ],
+    "leafcutter_ant": [
+      "Leafcutter ants don't eat leaves! They feed them to a fungus garden.",
+      "Leafcutter ants grow fungus for food. They are tiny farmers!",
+      "A leafcutter ant can carry a leaf many times heavier than itself.",
+      "One leafcutter colony can have millions of ants.",
+      "Tiny leafcutter ants ride on the leaves to guard them from flies.",
+      "Leafcutter ants have been farming for millions of years.",
+      "A leafcutter queen can live more than 10 years.",
+      "Leafcutter nests are huge, with hundreds of rooms underground."
+    ],
+    "garden_ant": [
+      "Garden ants love sweet honeydew that tiny aphids make.",
+      "Ants smell with their antennae.",
+      "Ants leave a smell trail so their friends can find food.",
+      "Ants don't have lungs. They breathe through tiny holes in their sides.",
+      "All worker ants are girls!",
+      "On warm summer days, ants with wings fly off to start new nests.",
+      "A garden ant queen once lived almost 30 years!",
+      "Ants can share food from a special stomach just for sharing."
+    ],
+    "bearded_dragon": [
+      "Bearded dragons come from the deserts and dry forests of Australia.",
+      "When a bearded dragon is upset, its spiky beard puffs up and turns dark.",
+      "Bearded dragons wave one arm to say 'I'm friendly'.",
+      "Bearded dragons bob their heads to talk to each other.",
+      "Bearded dragons lie in the sun to warm up their bodies.",
+      "Bearded dragons eat bugs and plants.",
+      "Bearded dragons have a tiny third eye on top of their head that senses light.",
+      "A bearded dragon can live 10 years or more."
+    ],
+    "bufflehead_duck": [
+      "Buffleheads are one of the smallest ducks in North America.",
+      "Buffleheads nest in old tree holes made by woodpeckers.",
+      "Buffleheads dive underwater to catch bugs, snails and shellfish.",
+      "'Bufflehead' means 'buffalo head' because of their big puffy head.",
+      "Boy buffleheads have a big white patch. Girls have a small white spot.",
+      "Bufflehead ducklings jump out of their tree hole a day or two after hatching.",
+      "Buffleheads often stay with the same partner for years.",
+      "In winter, buffleheads fly south to lakes and the ocean."
+    ],
+    "prairie_dog": [
+      "Prairie dogs aren't dogs! They are a kind of ground squirrel.",
+      "Prairie dogs say hello with a 'kiss' by touching their teeth.",
+      "Prairie dog calls can tell friends what kind of animal is coming.",
+      "Prairie dogs live in big neighborhoods called towns.",
+      "Prairie dog burrows have different rooms, like a bedroom and a nursery.",
+      "Prairie dogs jump up and yip to say 'all clear!'",
+      "Prairie dogs eat mostly grass and other plants.",
+      "Baby prairie dogs are called pups."
+    ]
+  },
+  "habitats": {
+    "meadow": "Meadows are full of flowers that feed bees and butterflies.",
+    "garden": "A spoonful of garden soil holds more tiny living things than there are people on Earth.",
+    "desert": "Deserts get less than 10 inches of rain a year. Some deserts are cold!",
+    "pond": "Ponds are shallow, so sunlight reaches the bottom and plants grow everywhere.",
+    "prairie": "Prairie grass roots can grow deeper than a grown-up is tall."
+  }
+}

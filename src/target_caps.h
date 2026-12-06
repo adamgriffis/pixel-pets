@@ -25,6 +25,8 @@
 //                                   At 0 (Pip) all WiFi features are mute.
 //   TARGET_DISPLAY_W         display width in pixels
 //   TARGET_DISPLAY_H         display height in pixels
+//   TARGET_DISPLAY_ROTATION  M5.Display.setRotation() value for landscape
+//                                   (1 on the M5 panels, 0 in the SDL simulator)
 //   TARGET_NAME              "Muffin" / "Goo-Goo" / "Visu" / "Pip"
 //   TARGET_AP_NAME           captive portal WiFi name
 //   TARGET_MDNS_NAME         mDNS hostname
@@ -86,6 +88,47 @@
 #  define TARGET_AP_NAME           "pip-setup"
 #  define TARGET_MDNS_NAME         "pip"
 
+#elif defined(TARGET_SIM)
+// Browser/desktop simulator (sim/). Same 320x240 touch UI as the CoreS3
+// builds, compiled with Emscripten against M5GFX/M5Unified's SDL backend.
+// No camera, no LLM. WiFi stays on so the WiFi-gated UI exists, but the
+// network modules are replaced by stubs in sim/sim_stubs.cpp.
+#  define TARGET_HAS_LLM           0
+#  define TARGET_HAS_CAMERA        0
+#  define TARGET_HAS_HARD_BUTTONS  0
+#  define TARGET_HAS_TOUCH         1
+#  define TARGET_HAS_WAV_AUDIO     1
+#  define TARGET_HAS_WIFI          1
+#  define TARGET_DISPLAY_W         320
+#  define TARGET_DISPLAY_H         240
+#  define TARGET_DISPLAY_ROTATION  0
+#  define TARGET_NAME              "Sim"
+#  define TARGET_AP_NAME           "sim-setup"
+#  define TARGET_MDNS_NAME         "sim"
+
 #else
 #  error "Unknown target — set TARGET_CORES3 / TARGET_CORE2 / TARGET_VISU / TARGET_PIP in platformio.ini build_flags"
+#endif
+
+#ifndef TARGET_DISPLAY_ROTATION
+#  define TARGET_DISPLAY_ROTATION  1
+#endif
+
+// Pixel UI: the portrait (240x320) keychain-style home screen from
+// src/ui/. On for the Lite build (visu) and the simulator. Screens that
+// are not ported yet still draw in landscape, so they show sideways.
+//   TARGET_PORTRAIT_ROTATION  M5.Display.setRotation() value for portrait
+#ifndef TARGET_PIXEL_UI
+#  if defined(TARGET_VISU) || defined(TARGET_SIM)
+#    define TARGET_PIXEL_UI  1
+#  else
+#    define TARGET_PIXEL_UI  0
+#  endif
+#endif
+#ifndef TARGET_PORTRAIT_ROTATION
+#  if defined(TARGET_SIM)
+#    define TARGET_PORTRAIT_ROTATION  3
+#  else
+#    define TARGET_PORTRAIT_ROTATION  0   // TODO: confirm upright on a real CoreS3
+#  endif
 #endif
