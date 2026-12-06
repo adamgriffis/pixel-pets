@@ -1,4 +1,5 @@
 #include "face.h"
+#include "packs.h"
 #include "i18n.h"
 #include "screenshot.h"
 #include <math.h>
@@ -1525,6 +1526,24 @@ void drawBubble(M5Canvas& c, const PetView& v, int hx, int hy) {
 }
 
 // ─── Per-face renderers (unchanged from previous version) ──────────────────
+
+// Maps the firmware's moods onto a content pack's five sprite states.
+static packs::PetState packStateFor(const PetView& v) {
+  switch (v.face) {
+    case Face::Sleeping:
+    case Face::Sleepy:   return packs::PetState::Sleeping;
+    case Face::Happy:
+    case Face::Excited:
+    case Face::Love:
+    case Face::Laughing:
+    case Face::Eating:   return packs::PetState::Happy;
+    case Face::Sad:      return v.needs.fullness < 30 ? packs::PetState::Hungry
+                                                      : packs::PetState::Sick;
+    default:             break;
+  }
+  if (v.needs.fullness < 20) return packs::PetState::Hungry;
+  return packs::PetState::Idle;
+}
 
 void drawIdle(M5Canvas& c, int hx, int hy, const PetView& v) {
   int gx = (int)v.gazeX, gy = (int)v.gazeY;
@@ -4121,15 +4140,24 @@ void drawFace(M5Canvas& canvas, const PetView& v) {
     }
   }
 
-  drawHead(canvas, hx, hy, breath, v.micro, microAge,
-           v.listenMode, v.micLevel, v.now_ms, v.animal);
+  // Content-pack pet (packs.h): sprite frames replace the procedural head
+  // and face. Everything else (scene, toys, floats, bars) is shared.
+  const bool packPet = packs::hasActivePet();
+  if (packPet) {
+    packs::drawActive(canvas, hx, hy + breath, packStateFor(v), v.now_ms);
+    if (v.dirty) drawDirt(canvas, hx, hy);
+  } else {
+    drawHead(canvas, hx, hy, breath, v.micro, microAge,
+             v.listenMode, v.micLevel, v.now_ms, v.animal);
+    if (v.dirty) drawDirt(canvas, hx, hy);
+    // Subtle, always-visible cheeks; per-face renderers add a stronger
+    // blush on top when the pet gets actually happy/excited.
+    drawSoftBlush(canvas, hx, hy);
+  }
 
-  if (v.dirty) drawDirt(canvas, hx, hy);
-  // Subtle, always-visible cheeks; per-face renderers add a stronger
-  // blush on top when the pet gets actually happy/excited.
-  drawSoftBlush(canvas, hx, hy);
-
-  if (v.micro == MicroAnim::Sneeze && microAge < 350) {
+  if (packPet) {
+    // Face overlays below are drawn for the procedural head's geometry.
+  } else if (v.micro == MicroAnim::Sneeze && microAge < 350) {
     drawEyeSquint(canvas, hx - EYE_DX, hy + EYE_OFF_Y);
     drawEyeSquint(canvas, hx + EYE_DX, hy + EYE_OFF_Y);
     drawMouthO(canvas, hx, hy + MOUTH_OFF_Y, 10);
@@ -4163,14 +4191,14 @@ void drawFace(M5Canvas& canvas, const PetView& v) {
   // Radio is excluded — neutral / positive activity, pet stays on its
   // current mood face (Excited during the stream via the
   // applyVoiceTag / decay path).
-  if (v.mediaActive != Media::None && v.mediaActive != Media::Radio &&
+  if (!packPet && v.mediaActive != Media::None && v.mediaActive != Media::Radio &&
       v.face != Face::Sleeping) {
     drawMediaEyes(canvas, hx, hy, v.now_ms);
   }
 
   // Singing — overdraw a pulsing open-mouth oval at the muzzle so the pet
   // appears to be singing along with the audio.
-  if (v.singStartMs != 0) {
+  if (!packPet && v.singStartMs != 0) {
     uint32_t age = v.now_ms - v.singStartMs;
     if (age < 8000) {
       // Open-close cycle ~480 ms (~125 BPM).
@@ -4189,7 +4217,7 @@ void drawFace(M5Canvas& canvas, const PetView& v) {
 
   // Applause listening — bright red cheeks (shy "did I do well?" pose).
   // The face is already overridden to Sleepy in main.cpp so eyes are shut.
-  if (v.applauseListenStartMs != 0) {
+  if (!packPet && v.applauseListenStartMs != 0) {
     uint32_t age = v.now_ms - v.applauseListenStartMs;
     if (age < 5000) {
       // Cheeks pulse subtly to feel alive.

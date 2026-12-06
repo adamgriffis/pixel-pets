@@ -1,0 +1,33 @@
+{
+  "size": 16,
+  "sheet": "items.png",
+  "order": [
+    "apple",
+    "berries",
+    "fish",
+    "meat",
+    "leaf",
+    "bug",
+    "ball",
+    "plush_mouse",
+    "teddy",
+    "bone",
+    "frisbee",
+    "poop",
+    "stink_cloud_1",
+    "stink_cloud_2",
+    "soap_bubble",
+    "sponge",
+    "sparkle_1",
+    "sparkle_2",
+    "water_drop",
+    "zzz",
+    "heart_small",
+    "star",
+    "coin",
+    "pill",
+    "bandage",
+    "bowl_empty",
+    "bowl_full"
+  ]
+}

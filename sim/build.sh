@@ -35,7 +35,7 @@ if [ -n "${SDL2_SRC:-}" ]; then export EMCC_LOCAL_PORTS="sdl2=$SDL2_SRC"; fi
 
 COMMON=(
   -std=gnu++17 "$OPT" -sUSE_SDL=2
-  -DTARGET_SIM=1 -DM5GFX_BOARD=board_M5StackCoreS3 -DM5GFX_SCALE=2
+  -DTARGET_SIM=1 -DM5GFX_BOARD=board_M5StackCoreS3 -DM5GFX_SCALE=2 -DM5GFX_ROTATION=1
   -Wno-deprecated-declarations
   -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -DARDUINOJSON_ENABLE_ARDUINO_STREAM=0 -DARDUINOJSON_ENABLE_ARDUINO_PRINT=0
   -I"$SIM_DIR/shim" -I"$ROOT/src"
@@ -53,6 +53,20 @@ SRCS=(
   "$ROOT/src/photo_store.cpp"
   "$ROOT/src/screenshot.cpp"
   "$ROOT/src/sounds/sounds.cpp"
+  "$ROOT/src/packs.cpp"
+  "$ROOT/src/animals.cpp"
+  "$ROOT/src/owner.cpp"
+  "$ROOT/src/steps.cpp"
+  "$ROOT/src/growth_logic.cpp"
+  "$ROOT/src/pets.cpp"
+  "$ROOT/src/pet_names.cpp"
+  "$ROOT/src/skins.cpp"
+  "$ROOT/src/ui/pixel_ui.cpp"
+  "$ROOT/src/ui/pixel_app.cpp"
+  "$ROOT/src/ui/pixel_screens.cpp"
+  "$ROOT/src/ui/pixel_social.cpp"
+  "$ROOT/src/ui/pixel_pets.cpp"
+  "$ROOT/src/ui/pixel_art.cpp"
   # simulator glue
   "$SIM_DIR/sim_main.cpp"
   "$SIM_DIR/sim_platform.cpp"
@@ -63,24 +77,41 @@ SRCS=(
 while IFS= read -r f; do SRCS+=("$f"); done < <(
   find "$DEPS/M5GFX/src" -name '*.cpp' ! -name 'Panel_M5HDMI.cpp' | sort)
 
-# Compile in parallel; each object is rebuilt only when its source is newer.
+# Compile in parallel; each object is rebuilt only when its source is newer
+# (or when the compile flags changed since the last build).
+mkdir -p "$OBJ"
+FLAGS_SIG="$(printf '%s\n' "${COMMON[@]}" | sha1sum | cut -c1-12)"
+if [ "$(cat "$OBJ/.flags" 2>/dev/null)" != "$FLAGS_SIG" ]; then FORCE=1; fi
+# Firmware/sim sources also rebuild when any of their headers changed.
+NEWEST_HDR="$(find "$ROOT/src" "$SIM_DIR/shim" -name '*.h' -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)"
 OBJS=()
 pids=()
 for src in "${SRCS[@]}"; do
   obj="$OBJ/$(echo "${src#"$ROOT"/}" | tr '/.' '__').o"
   OBJS+=("$obj")
-  if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ] || [ -n "${FORCE:-}" ]; then
+  stale=
+  case "$src" in "$DEPS"/*) ;; *) [ "$NEWEST_HDR" -nt "$obj" ] && stale=1 ;; esac
+  if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ] || [ -n "${FORCE:-}" ] || [ -n "$stale" ]; then
     em++ "${COMMON[@]}" -c "$src" -o "$obj" &
     pids+=($!)
     if [ "${#pids[@]}" -ge "$(nproc)" ]; then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi
   fi
 done
 for p in "${pids[@]}"; do wait "$p"; done
+echo "$FLAGS_SIG" > "$OBJ/.flags"
+
+# Content packs from packs/src, embedded into the in-memory FS at /fs/packs.
+rm -rf "$OBJ/packs" "$OBJ/fs"
+python3 "$ROOT/tools/make_pack.py" "$ROOT/packs/src/sprites.json" -o "$OBJ/fs/packs" >/dev/null
+python3 "$ROOT/tools/make_scene.py" "$ROOT/packs/scenes/scenes.json" -o "$OBJ/fs/scenes" >/dev/null
+python3 "$ROOT/tools/make_items.py" "$ROOT/packs/items/items.json" -o "$OBJ/fs/items.pxit" >/dev/null
+python3 "$ROOT/tools/make_animals.py" "$ROOT/packs/animals/animals.json" -o "$OBJ/fs/animals" >/dev/null
 
 em++ "${COMMON[@]}" "${OBJS[@]}" -o "$OUT/pixelpets.js" \
+  --embed-file "$OBJ/fs@/fs" \
   -sASYNCIFY -sASYNCIFY_STACK_SIZE=65536 \
   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432 -sSTACK_SIZE=1048576 \
-  -sEXPORTED_RUNTIME_METHODS=UTF8ToString,stringToNewUTF8 \
+  -sEXPORTED_RUNTIME_METHODS=UTF8ToString,stringToNewUTF8,ccall,FS -sFORCE_FILESYSTEM=1 \
   -sENVIRONMENT=web
 
 cp "$SIM_DIR/web/index.html" "$OUT/index.html"

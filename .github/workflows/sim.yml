@@ -19,7 +19,9 @@ jobs:
           actions-cache-folder: emsdk-cache
 
       - name: Build
-        run: sim/build.sh
+        run: |
+          pip install pillow
+          sim/build.sh
 
       - name: Upload page
         uses: actions/upload-artifact@v4

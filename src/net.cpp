@@ -19,6 +19,9 @@
 #include <esp_sntp.h>
 
 #include "target_caps.h"
+#include "ota.h"
+#include "packs_web.h"
+#include "pets_web.h"
 
 // Forward declaration for the file-static friendsSendPacket so the
 // non-blocking burst helpers in the anonymous namespace below can call
@@ -1688,7 +1691,13 @@ static String parentRenderHtml() {
               "Seite aktualisiert sich alle 10 s.")
           : F("Change applies the next time the pet is touched. "
               "Page refreshes every 10 s.");
-  h += F("</p></form></body></html>");
+  h += F("</p></form>");
+#if TARGET_PIXEL_UI
+  h += pets_web::parentPageSection();
+#endif
+  h += packs_web::parentPageSection(de);
+  h += ota::parentPageSection(de);
+  h += F("</body></html>");
   return h;
 }
 
@@ -1722,6 +1731,11 @@ static void parentStart() {
 
   g_parentWeb.on("/",     HTTP_GET,  parentHandleRoot);
   g_parentWeb.on("/save", HTTP_POST, parentHandleSave);
+  ota::registerRoutes(g_parentWeb);
+  packs_web::registerRoutes(g_parentWeb);
+#if TARGET_PIXEL_UI
+  pets_web::registerRoutes(g_parentWeb);
+#endif
   g_parentWeb.onNotFound(parentHandleRoot);
   g_parentWeb.begin();
 
@@ -1731,6 +1745,8 @@ static void parentStart() {
   }
   g_parentRunning = true;
   parentTransition(ParentServerState::Running);
+  // Parent is looking at the page now: refresh "update available".
+  ota::check();
 }
 
 static void parentStop() {
@@ -1804,6 +1820,7 @@ void parentServerTick() {
         return;
       }
       g_parentWeb.handleClient();
+      ota::tick();
       // Auto-shutdown after 30 min without any HTTP request — WiFi
       // continuously on is the single biggest battery drain.
       if (millis() - g_parentLastReqMs > kParentIdleOffMs) {

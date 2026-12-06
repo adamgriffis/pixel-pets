@@ -92,3 +92,22 @@ void tick(uint32_t) {}
 void setTreatHandler(TreatHandler) {}
 void setWandHandler(WandHandler) {}
 }  // namespace pip_link
+
+// ── OTA: nothing to update in the browser ──────────────────────────────────
+#include "ota.h"
+namespace ota {
+const char* version() { return "sim"; }
+uint32_t    build() { return 0; }
+CheckResult check() { return CheckResult::Disabled; }
+bool        updateAvailable() { return false; }
+const char* availableVersion() { return ""; }
+bool        applyAvailable() { return false; }
+const char* lastError() { return "simulator"; }
+}  // namespace ota
+
+// ── Storage: Emscripten's in-memory FS; packs are preloaded at /fs/packs ───
+#include "storage.h"
+namespace storage {
+bool begin() { return true; }
+bool mounted() { return true; }
+}  // namespace storage

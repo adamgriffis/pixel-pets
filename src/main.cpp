@@ -27,6 +27,20 @@
 #include "screenshot.h"
 #include "wifi_config.h"
 #include "world.h"
+#include "ota.h"
+#include "packs.h"
+#include "animals.h"
+#include "steps.h"
+#include <Preferences.h>
+#if TARGET_HAS_CAMERA
+#include <esp_heap_caps.h>
+#endif
+#if TARGET_PIXEL_UI
+#include "ui/pixel_app.h"
+#include "pets.h"
+#include "owner.h"
+#include "growth_logic.h"
+#endif
 
 #if TARGET_HAS_LLM
 // ─── Voice — System-Prompt ──────────────────────────────────────────────────
@@ -135,9 +149,32 @@ struct Motion {
 };
 static Motion g_motion;
 
+#if TARGET_PIXEL_UI
+constexpr uint16_t kStepsPerTreat = 500;
+static void incrementInventory(ForageItem t);
+static void changeHappiness(int delta, uint32_t now);
+
+// Each full kStepsPerTreat of today's walking earns a berry.
+static void onStepsCounted(uint16_t added, uint32_t now) {
+  if (!added) return;
+  const uint32_t total = steps::today();
+  if (total / kStepsPerTreat == (total - added) / kStepsPerTreat) return;
+  incrementInventory(ForageItem::Berry);
+  changeHappiness(+5, now);
+  char msg[40];
+  snprintf(msg, sizeof msg, "%lu STEPS! A TREAT!", (unsigned long)(total / kStepsPerTreat * kStepsPerTreat));
+  pixel_app::say(msg, now, 4000);
+  pixel_app::animate(pixel_app::Anim::Greet, now);
+  steps::save();
+}
+#endif
+
 static int updateMotion(uint32_t now) {
   float ax, ay, az;
   if (!M5.Imu.getAccelData(&ax, &ay, &az)) return 0;
+#if TARGET_PIXEL_UI
+  onStepsCounted(steps::feed(ax, ay, az, now), now);
+#endif
 
   // Faster gravity tracking so rocking gestures (~1 Hz) actually push gx.
   // Was 0.02 (cutoff ~0.1 Hz) which barely tracked rocking at all.
@@ -455,6 +492,7 @@ struct Pet {
   bool     cameraFlashActive      = false;
   uint32_t cameraFlashStartMs     = 0;
   bool     cameraSaveOverlay      = false;
+  bool     cameraSavedOk          = false;
   uint32_t cameraSaveOverlayUntilMs = 0;
   uint32_t lastCameraRewardMs     = 0;     // 60 s cooldown against photo spam
   bool     galleryMode            = false;
@@ -800,6 +838,9 @@ static void syncSettingsToPersisted() {
 static void persistIfDue(uint32_t now) {
   if (now - g_pet.lastSavedMs < SAVE_INTERVAL_MS) return;
   g_pet.lastSavedMs = now;
+#if TARGET_PIXEL_UI
+  if (pets::Pet* p = pets::active()) { p->needs = g_pet.persisted.needs; pets::save(); }
+#endif
   g_pet.persisted.lastSeen = currentDate();
   syncSettingsToPersisted();
   savePersisted(g_pet.persisted);
@@ -4241,6 +4282,11 @@ static void detectTwoFingerGesture(uint32_t now) {
   // the next frame may flip into hold or spread once thresholds cross.
 }
 
+#if TARGET_PIXEL_UI
+static bool g_portraitMode = false;   // display is in portrait for the home
+static void handleTouchPixel(int tx, int ty, bool pressed, bool wasPressed, uint32_t now);
+#endif
+
 static void handleTouch(uint32_t now) {
   if (M5.Touch.getCount() == 0) return;
   auto t = M5.Touch.getDetail(0);
@@ -4248,6 +4294,10 @@ static void handleTouch(uint32_t now) {
   bool wasPressed = t.wasPressed();
   bool pressed    = t.isPressed();
   if (wasPressed) g_pet.lastTouchMs = now;
+#if TARGET_PIXEL_UI
+  handleTouchPixel(tx, ty, pressed, wasPressed, now);
+  return;
+#endif
 
   // Bedtime sequence + travel transition both swallow all input — the
   // animation has to play out before anything else happens.
@@ -4351,6 +4401,731 @@ static void handleTouch(uint32_t now) {
 static void updateCameraState(uint32_t now);   // forward decl (def. weiter unten)
 #endif
 
+#if TARGET_PIXEL_UI
+// ─── Portrait pixel UI (src/ui) ─────────────────────────────────────────────
+// The whole UI is drawn by pixel_app in portrait; the landscape renderer and
+// its modal screens are not used on these targets.
+static M5Canvas g_portrait(&M5.Display);
+
+static void setPortrait(bool on) {
+  if (on == g_portraitMode) return;
+  g_portraitMode = on;
+  M5.Display.setRotation(on ? TARGET_PORTRAIT_ROTATION : TARGET_DISPLAY_ROTATION);
+}
+
+#if TARGET_HAS_CAMERA
+// The sensor delivers landscape 320x240; the portrait UI shows it turned 90°.
+// Sensor (sx, sy) lands at canvas (120 - (sy - 120), 160 + (sx - 160)).
+struct FaceTrack { bool found = false; float x = 120, y = 160, w = 80; };
+static FaceTrack g_face;
+
+// Finds the biggest warm skin-coloured area in the frame (same colour test
+// as face_detect) and follows it smoothly, in canvas coordinates.
+static void trackFace(const uint16_t* px, int w, int h) {
+  uint32_t n = 0;
+  float sx = 0, sy = 0, sxx = 0, syy = 0;
+  for (int y = 0; y < h; y += 4) {
+    for (int x = 0; x < w; x += 4) {
+      const uint16_t p = px[y * w + x];
+      const int r = ((p >> 11) & 0x1F) << 3, g = ((p >> 5) & 0x3F) << 2, b = (p & 0x1F) << 3;
+      if (r > g && g >= b && r > 60 && (r - b) > 15 && (r - g) >= 10 && (r < 245 || g > 30 || b > 30)) {
+        ++n; sx += x; sy += y; sxx += (float)x * x; syy += (float)y * y;
+      }
+    }
+  }
+  const uint32_t samples = (uint32_t)((w + 3) / 4) * ((h + 3) / 4);
+  if (n < samples / 40) { g_face.found = false; return; }
+  const float mx = sx / n, my = sy / n;
+  const float sdy = sqrtf(fmaxf(syy / n - my * my, 1.0f));
+  const float cx = 120.0f - (my - 120.0f), cy = 160.0f + (mx - 160.0f);
+  const float fw = fminf(fmaxf(sdy * 3.2f, 50.0f), 200.0f);
+  const float a = g_face.found ? 0.35f : 1.0f;
+  g_face.x += (cx - g_face.x) * a;
+  g_face.y += (cy - g_face.y) * a;
+  g_face.w += (fw - g_face.w) * a;
+  g_face.found = true;
+}
+
+static void pixelDrawPreview(M5Canvas& c) {
+  face_detect::FrameView fv{};
+  if (face_detect::acquireFrame(&fv) && fv.data && fv.width == 320 && fv.height == 240) {
+    c.pushImageRotateZoom(120.0f, 160.0f, 160.0f, 120.0f, 90.0f, 1.0f, 1.0f,
+                          320, 240, (const uint16_t*)fv.data);
+    trackFace((const uint16_t*)fv.data, fv.width, fv.height);
+    face_detect::releaseFrame(fv);
+  } else {
+    c.fillSprite(c.color565(8, 8, 12));
+    g_face.found = false;
+  }
+}
+
+// Photos are stored landscape, like the sensor frame, so the gallery and
+// older photos stay the same. With the filter on, the frame is composed in
+// portrait, the filter drawn on, and turned back before encoding.
+static bool capturePhoto(bool withFilter, uint32_t now, uint8_t** jpg, size_t* len) {
+  if (!withFilter || !g_face.found) return face_detect::captureJpeg(jpg, len);
+  M5Canvas portrait(&M5.Display), land(&M5.Display);
+  portrait.setPsram(true); land.setPsram(true);
+  portrait.setColorDepth(16); land.setColorDepth(16);
+  if (!portrait.createSprite(240, 320) || !land.createSprite(320, 240))
+    return face_detect::captureJpeg(jpg, len);
+  pixelDrawPreview(portrait);
+  pixel_art::drawFaceFilter(portrait, packs::activeId(), (int)g_face.x, (int)g_face.y,
+                            (int)g_face.w, now);
+  portrait.pushRotateZoom(&land, 160.0f, 120.0f, -90.0f, 1.0f, 1.0f);
+  uint16_t* buf = (uint16_t*)heap_caps_malloc(320 * 240 * 2, MALLOC_CAP_SPIRAM);
+  bool ok = false;
+  if (buf) {
+    for (int y = 0; y < 240; ++y)
+      for (int x = 0; x < 320; ++x) buf[y * 320 + x] = land.readPixel(x, y);
+    ok = face_detect::encodeJpeg(buf, 320, 240, jpg, len);
+    free(buf);
+  }
+  return ok;
+}
+
+// Decoding a JPEG costs tens of ms, so each photo is decoded once and kept
+// in PSRAM until the photo list changes.
+static M5Canvas* s_photoCache[photo_store::kMaxPhotos] = {};
+static void pixelPhotoCacheClear() {
+  for (auto& p : s_photoCache) { if (p) { p->deleteSprite(); delete p; p = nullptr; } }
+}
+static void pixelDrawPhoto(M5Canvas& c, uint8_t i, int cx, int cy, float zoom) {
+  if (i >= photo_store::kMaxPhotos) return;
+  if (!s_photoCache[i]) {
+    const uint8_t* data = nullptr;
+    size_t len = 0;
+    if (!photo_store::readByDisplayIndex(i, &data, &len)) return;
+    auto* sp = new M5Canvas(&M5.Display);
+    sp->setPsram(true);
+    sp->setColorDepth(16);
+    if (!sp->createSprite(320, 240)) { delete sp; return; }
+    sp->drawJpg(data, len, 0, 0);
+    s_photoCache[i] = sp;
+  }
+  s_photoCache[i]->pushRotateZoom(&c, (float)cx, (float)cy, 90.0f, zoom, zoom);
+}
+#endif
+
+// A number that changes once per local day, or -1 if the clock isn't set.
+static int32_t localDayId() {
+  m5::rtc_datetime_t dt;
+  if (M5.Rtc.getDateTime(&dt) && dt.date.year >= 2024)
+    return dt.date.year * 372 + dt.date.month * 31 + dt.date.date;
+  time_t t = time(nullptr);
+  struct tm lt;
+  if (t > 1704067200 && localtime_r(&t, &lt))
+    return (lt.tm_year + 1900) * 372 + (lt.tm_mon + 1) * 31 + lt.tm_mday;
+  return -1;
+}
+
+static void tellFact(const char* title, uint32_t pick, uint32_t now) {
+  char fact[200];
+  if (!animals::fact(packs::activeId(), pick, fact, sizeof fact)) return;
+  pixel_app::showFact(title, fact, now);
+  if (!animals::playCall(packs::activeId())) playSound(Sound::Happy);
+}
+
+// ─── Pets: hatching, growing up, the den (pets.h, design doc "Pet life cycle")
+// The live needs in g_pet.persisted belong to the pet that's out. They're
+// copied into its roster record when it goes to the den and on each save.
+static bool     g_naming = false;          // name card up after a hatch
+static uint8_t  g_hintStep = 0;            // first-hatch hints in the strip
+static uint32_t g_hintAtMs = 0;
+
+static bool petIsSick() { return isDirty() && g_pet.persisted.needs.happiness < 30; }
+
+static void stashActiveNeeds() {
+  if (pets::Pet* p = pets::active()) p->needs = g_pet.persisted.needs;
+}
+
+static void bringOut(int i, uint32_t now) {
+  stashActiveNeeds();
+  if (!pets::setActive((uint8_t)i)) return;
+  pets::Pet* p = pets::active();
+  g_pet.persisted.needs = p->needs;
+  g_pet.forceSleep = false;
+  pets::save();
+  char msg[40], nm[16];
+  snprintf(nm, sizeof nm, "%s", p->name);
+  for (char* q = nm; *q; ++q) if (*q >= 'a' && *q <= 'z') *q -= 32;
+  snprintf(msg, sizeof msg, "HI, IT'S ME, %s!", nm);
+  pixel_app::say(msg, now);
+  pixel_app::animate(pixel_app::Anim::Greet, now);
+  playSound(Sound::Greet);
+}
+
+static void upperName(const pets::Pet& p, char* out, size_t n) {
+  snprintf(out, n, "%s", p.name);
+  for (char* q = out; *q; ++q) if (*q >= 'a' && *q <= 'z') *q -= 32;
+}
+
+// "WORDS, OWNER!" (or "WORDS!" when no owner is set) in the message strip.
+static void sayToOwner(const char* words, uint32_t now) {
+  char b[48];
+  owner::addressed(words, owner::name(), b, sizeof b);
+  pixel_app::say(b, now);
+}
+
+// Counts a care action toward growing up, before the action changes needs.
+static void careForGrowth(growth::Care kind, bool messy) {
+  pets::Pet* p = pets::active();
+  if (!p) return;
+  const Needs& n = g_pet.persisted.needs;
+  const growth::Needs3 n3{n.happiness, n.energy, n.fullness};
+  if (growth::giveCare(p->g, kind, n3, messy, petIsSick(), pets::localNow())) pets::save();
+}
+
+// One rub report from the UI (about every 250 ms while a finger is on the
+// egg), or a rock. The time since the last report is the time rubbed.
+static void warmEgg(uint32_t now) {
+  pets::Pet* p = pets::active();
+  if (!p || p->g.stage != growth::Stage::Egg) return;
+  static uint32_t lastMs = 0;
+  const uint32_t ms = lastMs && now - lastMs <= growth::kRubStepMaxMs ? now - lastMs : 250;
+  lastMs = now;
+  const uint8_t before = p->g.warmth;
+  if (!growth::warm(p->g, ms)) return;
+  // Sound, sparkle and a save at each tenth, not on every report.
+  if (p->g.warmth / 10 == before / 10 && !growth::readyToHatch(p->g)) return;
+  pixel_app::animate(pixel_app::Anim::Warm, now);
+  playSound(Sound::Pet);
+  pets::save();
+  if (!growth::readyToHatch(p->g)) return;
+  pets::hatch(*p, pets::localNow(), (uint32_t)esp_random());
+  g_pet.persisted.needs = p->needs;
+  g_naming = true;
+  pixel_app::animate(pixel_app::Anim::Hatch, now);
+  playSound(Sound::Excited);
+}
+
+// Every few seconds: growth for every pet, the grow-up moment, hints.
+static void pixelLifecycle(uint32_t now) {
+  static uint32_t last = 0;
+  if (g_hintStep && (int32_t)(now - g_hintAtMs) >= 0 && pixel_app::atHome() && !g_naming) {
+    static const char* const kHints[] = {growth::kHintCare, growth::kHintDaily, growth::kHintSleep};
+    pixel_app::say(kHints[g_hintStep - 1], now, 4200);
+    g_hintAtMs = now + 4500;
+    if (++g_hintStep > 3) g_hintStep = 0;
+  }
+  if (pets::takeActiveChanged())
+    if (pets::Pet* q = pets::active()) g_pet.persisted.needs = q->needs;
+  if (now - last < 5000) return;
+  last = now;
+  pets::tick(pets::localNow(), petIsSick());
+  pets::Pet* p = pets::active();
+  if (p && (p->flags & pets::kFlagGrewUp) && pixel_app::atHome() && !pixel_app::busy(now) && !g_naming) {
+    p->flags &= ~(pets::kFlagGrewUp | pets::kFlagNews);
+    p->growingStage = (uint8_t)p->g.stage;
+    pets::save();
+    char nm[16], msg[48];
+    upperName(*p, nm, sizeof nm);
+    if (p->g.stage == growth::Stage::Adult) snprintf(msg, sizeof msg, "%s IS ALL GROWN UP!", nm);
+    else snprintf(msg, sizeof msg, "%s IS GROWING UP!", nm);
+    pixel_app::animate(pixel_app::Anim::GrowUp, now);
+    pixel_app::say(msg, now, 4000);
+    playSound(Sound::Excited);
+  }
+}
+
+// Once a day, the first time the pet is awake on the home screen, it tells
+// a new fact about its species.
+static void pixelDaily(uint32_t now) {
+  static uint32_t lastCheck = 0;
+  if (now - lastCheck < 1000 || now < 8000) return;
+  lastCheck = now;
+  const int32_t day = localDayId();
+  steps::setDay(day);
+  if (day < 0 || !packs::hasActivePet()) return;
+  static int32_t shownDay = -2;
+  if (shownDay == -2) {
+    Preferences p;
+    shownDay = p.begin("pixel", true) ? p.getInt("fdy", -1) : -1;
+    p.end();
+  }
+  if (shownDay == day) return;
+  const bool asleep = g_pet.face == Face::Sleeping || g_pet.face == Face::Sleepy;
+  if (asleep || !pixel_app::atHome() || pixel_app::busy(now) || pixel_app::factShowing(now)) return;
+  shownDay = day;
+  Preferences p;
+  if (p.begin("pixel", false)) { p.putInt("fdy", day); p.end(); }
+  tellFact("FACT OF THE DAY", (uint32_t)day, now);
+}
+
+static pixel_app::View pixelView(uint32_t now) {
+  static char timeBuf[12];
+  pixel_app::View v{};
+  v.now      = now;
+  v.needs    = g_pet.persisted.needs;
+  v.phase    = currentPhase();
+  Face f = g_pet.face;
+  if ((int32_t)(g_pet.flashUntilMs - now) > 0) f = g_pet.flashFace;
+  v.sleeping = (f == Face::Sleeping || f == Face::Sleepy);
+  v.sick     = isDirty() && v.needs.happiness < 30;
+  v.bedtime  = g_pet.shutdownAnnouncedAtMs != 0;
+  int hh = -1, mm = 0;
+  m5::rtc_datetime_t dt;
+  if (M5.Rtc.getDateTime(&dt) && dt.date.year >= 2024) {
+    hh = dt.time.hours; mm = dt.time.minutes;
+  } else {
+    time_t t = time(nullptr);           // system clock (the simulator has no RTC)
+    struct tm lt;
+    if (t > 1704067200 && localtime_r(&t, &lt)) { hh = lt.tm_hour; mm = lt.tm_min; }
+  }
+  if (hh >= 0) {
+    snprintf(timeBuf, sizeof timeBuf, "%d:%02d %s", hh % 12 ? hh % 12 : 12, mm,
+             hh < 12 ? "AM" : "PM");
+  } else {
+    strcpy(timeBuf, "--:--");
+  }
+  v.timeText  = timeBuf;
+  v.battery   = M5.Power.getBatteryLevel();
+  v.charging  = M5.Power.isCharging();
+  v.pileCount = g_pet.pileCount;
+  v.pileX     = g_pet.pileX;
+  v.apples    = g_pet.persisted.apples;
+  v.berries   = g_pet.persisted.berries;
+  v.fish      = g_pet.persisted.fish;
+  v.petId     = packs::activeId();
+  v.petName   = packs::hasActivePet() ? packs::activeName() : "";
+  v.volume     = g_volume;
+  v.brightness = g_brightnessLevel;
+#if TARGET_HAS_WIFI
+  v.parentState = (uint8_t)parentServerGetState();
+  v.parentIp    = parentServerGetIp();
+  v.wifiState   = g_settings.wifiSetupOpen ? (uint8_t)wifiSetupGetState() : 0;
+#endif
+  v.apName   = TARGET_AP_NAME;
+  v.hostName = TARGET_MDNS_NAME;
+  // Timer.
+  v.timerActive  = g_pet.timerActive;
+  v.timerTotalMs = g_pet.timerDurationMs;
+  v.timerLeftMs  = g_pet.timerActive && (int32_t)(g_pet.timerEndMs - now) > 0
+                       ? g_pet.timerEndMs - now : 0;
+  v.timerAlarm   = g_pet.timerExpiring;
+  // Friends.
+  v.friendsOpen = g_pet.friendsMode;
+  if (g_pet.friendsMode) {
+    const FriendsState fs = friendsGetState();
+    v.friendsState     = (uint8_t)fs;
+    v.friendsMeReady   = friendsLocalReadyActive();
+    v.friendsThemReady = friendsRemoteReadyActive();
+    v.friendsSent      = g_pet.friendsSentCount == 0xFF ? 5 : g_pet.friendsSentCount;
+    if (fs == FriendsState::Sending) {
+      const uint32_t el = now - g_pet.friendsModeStartMs;
+      v.friendsSecondsLeft = el < 60000 ? (uint8_t)((60000 - el + 999) / 1000) : 0;
+    } else {
+      v.friendsSecondsLeft = (uint8_t)friendsSearchSecondsLeft();
+    }
+  }
+  {
+    const uint8_t n = friendsRxItemCount();
+    v.friendsGot = n;
+    for (uint8_t i = 0; i < n && i < 5; ++i) {
+      const FriendsRxItem* it = friendsRxItem(i);
+      v.friendsGotKinds[i] = it ? it->kind : 0;
+    }
+  }
+  if (g_pet.friendsPlaybackActive) {
+    v.giftKind      = g_pet.friendsPlaybackKind;
+    v.giftStartMs   = g_pet.friendsPlaybackItemStartMs;
+    v.giftCelebrate = g_pet.friendsCelebrationDone && g_pet.friendsPlaybackPlayedAny;
+  }
+#if TARGET_HAS_CAMERA
+  v.hasCamera     = true;
+  v.cameraSaving  = g_pet.cameraSaveOverlay &&
+                    (int32_t)(g_pet.cameraSaveOverlayUntilMs - now) > 0;
+  v.cameraSavedOk = g_pet.cameraSavedOk;
+  v.photoCount    = photo_store::count();
+  v.drawPreview   = pixelDrawPreview;
+  v.drawPhoto     = pixelDrawPhoto;
+  v.faceFound     = g_face.found;
+  v.faceX         = (int16_t)g_face.x;
+  v.faceY         = (int16_t)g_face.y;
+  v.faceW         = (int16_t)g_face.w;
+#endif
+  v.stepsToday    = steps::today();
+  v.stepsPerTreat = kStepsPerTreat;
+  // Pets.
+  static char speciesName[33];
+  const pets::Pet* p = pets::active();
+  v.petStage = p ? (uint8_t)p->g.stage : pixel_app::kNoPet;
+  v.petScaleQ = p ? pets::homeScaleQ(*p) : 8;
+  if (p) {
+    v.petName     = p->name;
+    v.eggWarmth   = p->g.warmth;
+    v.growSpeed   = (uint8_t)growth::speedNow(p->g, v.sick);
+    v.growDays    = (uint16_t)growth::daysToAdult(p->g);
+    v.morphName   = packs::morphName(p->species, p->morph);
+    speciesName[0] = 0;
+    for (uint8_t i = 0; i < packs::count(); ++i)
+      if (strcmp(packs::info(i)->id, p->species) == 0) snprintf(speciesName, sizeof speciesName, "%s", packs::info(i)->name);
+    v.speciesName = speciesName;
+  }
+  v.naming       = g_naming;
+  v.adoptBlock   = (uint8_t)pets::adoptBlock();
+  v.growingCount = pets::growingCount();
+  v.petCount     = pets::count();
+  v.maxPets      = pets::settings().maxPets;
+  v.growingName  = "";
+  for (uint8_t i = 0; i < pets::count(); ++i)
+    if (pets::isGrowing(*pets::at(i))) { v.growingName = pets::at(i)->name; break; }
+  return v;
+}
+
+static void renderPixel(uint32_t now) {
+  pixelDaily(now);
+  pixelLifecycle(now);
+  setPortrait(true);
+  pixel_app::draw(g_portrait, pixelView(now));
+  g_portrait.pushSprite(0, 0);
+}
+
+static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
+  using pixel_app::Cmd;
+  using pixel_app::Anim;
+  using pixel_art::Item;
+  const Needs& n = g_pet.persisted.needs;
+  const bool asleep = g_pet.face == Face::Sleeping || g_pet.face == Face::Sleepy;
+  switch (c.cmd) {
+    case Cmd::None: break;
+    case Cmd::Greet:
+      changeHappiness(+3, now);
+      playSound(Sound::Greet);
+      pixel_app::animate(Anim::Greet, now);
+      sayToOwner("HI", now);
+      break;
+    case Cmd::Tickle:
+      if (asleep) { pixel_app::say("SHH... SLEEPING", now); break; }
+      changeHappiness(+5, now);
+      changeEnergy(+1, now);
+      rememberStroke(now);
+      {
+        // Now and then the pet answers with its real call.
+        static uint32_t lastCall = 0;
+        if (now - lastCall > 20000 && animals::playCall(packs::activeId())) lastCall = now;
+        else playSound(Sound::Tickle);
+      }
+      flashFace(Face::Laughing, 1200, now);
+      pixel_app::animate(Anim::Tickle, now);
+      pixel_app::say("HEE HEE! THAT TICKLES", now);
+      break;
+    case Cmd::Wake:
+      g_pet.forceSleep = false;
+      g_motion.lastInteractionMs = now;
+      changeEnergy(+2, now);
+      playSound(Sound::Wake);
+      flashFace(Face::Happy, 1500, now);
+      pixel_app::animate(Anim::Wake, now);
+      sayToOwner("GOOD MORNING", now);
+      break;
+    case Cmd::Feed: {
+      if (asleep) { pixel_app::say("SHH... SLEEPING", now); break; }
+      const Item food = g_pet.persisted.apples ? Item::Apple
+                      : g_pet.persisted.berries ? Item::Berries : Item::Fish;
+      if (n.fullness >= 95) {
+        pixel_app::animate(Anim::Refuse, now);
+        pixel_app::say("I'M FULL!", now);
+      } else if ((careForGrowth(growth::Care::Feed, false), tryFeedFromInventory(now, petHeadX(), petHeadY()))) {
+        if (pets::Pet* p = pets::active()) {
+          const int k = food == Item::Apple ? 0 : food == Item::Berries ? 1 : 2;
+          if (p->foodCounts[k] < 65535) p->foodCounts[k]++;
+        }
+        pixel_app::animate(Anim::Feed, now, (int)food);
+        pixel_app::say("NOM NOM NOM... YUM!", now, 3000);
+      } else {
+        pixel_app::animate(Anim::Refuse, now);
+        pixel_app::say("NO FOOD. TRY GATHER!", now);
+      }
+      break;
+    }
+    case Cmd::Play: {
+      if (asleep) { pixel_app::say("SHH... SLEEPING", now); break; }
+      if (n.energy < 8) { pixel_app::animate(Anim::Refuse, now); pixel_app::say("TOO TIRED TO PLAY", now); break; }
+      static const Item toys[] = {Item::Ball, Item::Frisbee, Item::Bone, Item::PlushMouse};
+      careForGrowth(growth::Care::Play, false);
+      changeHappiness(+10, now);
+      changeEnergy(-6, now);
+      playSound(Sound::Excited);
+      pixel_app::animate(Anim::Play, now, (int)toys[(now / 7) % 4]);
+      pixel_app::say("WHEEE!", now, 3400);
+      break;
+    }
+    case Cmd::Clean:
+      if (g_pet.pileCount == 0) { pixel_app::say("ALREADY CLEAN!", now); break; }
+      careForGrowth(growth::Care::Clean, true);
+      pixel_app::animate(Anim::Clean, now);
+      g_pet.pileCount = 0;
+      changeHappiness(+5, now);
+      playSound(Sound::RainShake);
+      pixel_app::say("SCRUB SCRUB... SPARKLY!", now, 3000);
+      break;
+    case Cmd::Sleep:
+      careForGrowth(growth::Care::Bed, false);
+      g_pet.forceSleep = true;
+      playSound(Sound::Yawn);
+      sayToOwner("GOOD NIGHT", now);
+      break;
+    case Cmd::Gather: {
+      if (asleep) { pixel_app::say("SHH... SLEEPING", now); break; }
+      if (n.energy < 5) { pixel_app::animate(Anim::Refuse, now); pixel_app::say("TOO TIRED TO GO OUT", now); break; }
+      const uint32_t r = (now * 2654435761u >> 9) % 10;
+      Item found;
+      const char* msg;
+      if (r < 6)      { g_pet.persisted.apples++;  found = Item::Apple;   msg = "FOUND AN APPLE!"; }
+      else if (r < 9) { g_pet.persisted.berries++; found = Item::Berries; msg = "FOUND BERRIES!"; }
+      else            { g_pet.persisted.fish++;    found = Item::Fish;    msg = "FOUND A FISH!"; }
+      changeEnergy(-4, now);
+      savePersisted(g_pet.persisted);
+      playSound(Sound::CollectFood);
+      pixel_app::animate(Anim::Gather, now, (int)found);
+      pixel_app::say(msg, now, 6500);
+      break;
+    }
+    case Cmd::GameStart:
+      break;
+    case Cmd::GameEnd:
+      if (c.arg < 0) break;
+      changeHappiness(c.arg * 2 > 30 ? 30 : c.arg * 2, now);
+      changeEnergy(-8, now);
+      playSound(c.arg >= 4 ? Sound::Excited : Sound::Pet);
+      pixel_app::animate(Anim::Greet, now);
+      pixel_app::say(c.arg >= 10 ? "WHAT A GAME!" : "THAT WAS FUN!", now);
+      break;
+    case Cmd::SetVolume:
+      g_volume = (uint8_t)c.arg;
+      M5.Speaker.setVolume(g_volume);
+      playSound(Sound::Pet);
+      syncSettingsToPersisted();
+      savePersisted(g_pet.persisted);
+      break;
+    case Cmd::SetBrightness:
+      setBrightnessLevel((uint8_t)c.arg);
+      syncSettingsToPersisted();
+      savePersisted(g_pet.persisted);
+      break;
+    case Cmd::WarmEgg:
+      warmEgg(now);
+      break;
+    case Cmd::Adopt: {
+      const char* species = pixel_app::adoptChoice(c.arg);
+      stashActiveNeeds();
+      const uint32_t t = pets::localNow();
+      if (pets::Pet* p = pets::adopt(species, t ? t : 1, (uint32_t)esp_random())) {
+        g_pet.persisted.needs = p->needs;
+        pixel_app::say("A NEW EGG! RUB IT TO WARM IT.", now, 4000);
+        playSound(Sound::Excited);
+      }
+      break;
+    }
+    case Cmd::KeepName: {
+      g_naming = false;
+      Preferences pr;
+      bool shown = false;
+      if (pr.begin("pets", true)) { shown = pr.getBool("hint", false); pr.end(); }
+      if (!shown) {
+        g_hintStep = 1;
+        g_hintAtMs = now + 800;
+        if (pr.begin("pets", false)) { pr.putBool("hint", true); pr.end(); }
+      }
+      pixel_app::animate(Anim::Greet, now);
+      break;
+    }
+    case Cmd::NewName:
+      if (pets::Pet* p = pets::active()) { pets::rollName(*p, (uint32_t)esp_random()); pets::save(); }
+      playSound(Sound::Tickle);
+      break;
+    case Cmd::BringOut:
+      bringOut(c.arg, now);
+      break;
+    case Cmd::Release:
+      if (const pets::Pet* p = pets::at((uint8_t)c.arg)) {
+        char nm[16], msg[40];
+        upperName(*p, nm, sizeof nm);
+        snprintf(msg, sizeof msg, "BYE BYE, %s!", nm);
+        const bool wasOut = c.arg == pets::activeIndex();
+        if (!wasOut) stashActiveNeeds();
+        pets::release((uint8_t)c.arg);
+        if (pets::Pet* q = pets::active()) g_pet.persisted.needs = q->needs;
+        pixel_app::say(msg, now, 3500);
+      }
+      break;
+    case Cmd::ChoosePet:
+      if (const packs::PackInfo* inf = packs::info((uint8_t)c.arg)) {
+        if (packs::setActive(inf->id)) {
+          playSound(Sound::Greet);
+          pixel_app::animate(Anim::Greet, now);
+          sayToOwner("HELLO", now);
+        }
+      }
+      break;
+    case Cmd::ChooseScene: {
+      const char* id = pixel_art::sceneId((uint8_t)c.arg);
+      pixel_art::chooseScene(strcmp(id, pixel_art::homeSceneFor(packs::activeId())) == 0 ? "" : id);
+      changeEnergy(-2, now);
+      pixel_app::animate(Anim::Greet, now);
+      char fact[200];
+      if (animals::habitatFact(id, fact, sizeof fact)) {
+        char title[40];
+        if (strcmp(id, pixel_art::homeSceneFor(packs::activeId())) == 0) {
+          snprintf(title, sizeof title, "HOME SWEET HOME!");
+        } else {
+          snprintf(title, sizeof title, "WELCOME TO THE %s!", pixel_art::sceneName((uint8_t)c.arg));
+        }
+        pixel_app::showFact(title, fact, now);
+      } else {
+        pixel_app::say("WE'RE HERE!", now);
+      }
+      break;
+    }
+    case Cmd::AlbumOpen: {
+      const packs::PackInfo* info = packs::info((uint8_t)c.arg);
+      if (info && strcmp(pets::albumNewSpecies(), info->id) == 0) pets::albumSeen();
+      break;
+    }
+    case Cmd::AlbumCall: {
+      const packs::PackInfo* info = packs::info((uint8_t)c.arg);
+      if (info) animals::playCall(info->id);
+      break;
+    }
+    case Cmd::ShowFact: {
+      char title[40];
+      snprintf(title, sizeof title, "%s FACT!",
+               packs::hasActivePet() ? packs::activeName() : "ANIMAL");
+      tellFact(title, (uint32_t)esp_random(), now);
+      break;
+    }
+    case Cmd::TimerStart:
+      if (c.arg > 0) {
+        const uint32_t dur = (uint32_t)c.arg * 1000u;
+        g_pet.timerActive     = true;
+        g_pet.timerStartMs    = now;
+        g_pet.timerDurationMs = dur;
+        g_pet.timerEndMs      = now + dur;
+        g_pet.timerExpiring   = false;
+        playSound(Sound::Greet);
+        pixel_app::say("I'LL KEEP TIME!", now);
+      }
+      break;
+    case Cmd::TimerStop:
+      stopTimer();
+      break;
+    case Cmd::TimerDismiss:
+      dismissTimerExpiry();
+      stopTimer();
+      pixel_app::animate(Anim::Greet, now);
+      break;
+    case Cmd::FriendsStart:
+      if (g_pet.friendsMode) break;
+      g_pet.friendsMode          = true;
+      g_pet.friendsModeStartMs   = now;
+      g_pet.friendsSentCount     = 0;
+      g_pet.friendsLastTapMs     = 0;
+      g_pet.friendsLastSentKind  = 0;
+      g_pet.friendsBothDoneAtMs  = 0;
+      friendsBegin((uint8_t)(g_pet.persisted.animal & 3), (uint8_t)g_pet.persisted.language);
+      break;
+    case Cmd::FriendsMeet:
+      if (g_pet.friendsMode && friendsGetState() == FriendsState::Rendezvous &&
+          !friendsLocalReadyActive()) {
+        friendsTriggerRendezvous();
+      }
+      break;
+    case Cmd::FriendsLeave:
+      if (!g_pet.friendsMode) break;
+      if (friendsGetState() == FriendsState::Sending) {
+        g_pet.friendsSentCount = 0xFF;   // the loop ends the session and plays back
+      } else {
+        friendsEnd();
+        g_pet.friendsMode = false;
+      }
+      break;
+    case Cmd::FriendsSend:
+      if (!g_pet.friendsMode || friendsGetState() != FriendsState::Sending) break;
+      if (g_pet.friendsSentCount >= 5) break;
+      if (now - g_pet.friendsLastTapMs < 400) break;
+      friendsSendItem((uint8_t)c.arg);
+      g_pet.friendsSentCount++;
+      g_pet.friendsLastSentKind = (uint8_t)c.arg;
+      g_pet.friendsLastTapMs    = now;
+      playSound(Sound::Love);
+      if (g_pet.friendsSentCount >= 5) friendsSignalDone();
+      break;
+#if TARGET_HAS_CAMERA
+    case Cmd::CameraOpen:
+      g_pet.cameraMode        = true;
+      g_pet.cameraEnteredMs   = now;
+      g_pet.cameraFlashActive = false;
+      g_pet.cameraSaveOverlay = false;
+      face_detect::setEnabled(false);
+      break;
+    case Cmd::CameraClose:
+      exitCameraMode();
+      break;
+    case Cmd::CameraShutter: {
+      if (g_pet.cameraSaveOverlay && (int32_t)(g_pet.cameraSaveOverlayUntilMs - now) > 0) break;
+      uint8_t* jpg = nullptr;
+      size_t len = 0;
+      bool ok = capturePhoto(c.arg == 1, now, &jpg, &len);
+      if (ok && jpg && len > 0) ok = photo_store::save(jpg, len);
+      free(jpg);
+      pixelPhotoCacheClear();
+      g_pet.cameraSaveOverlay        = true;
+      g_pet.cameraSaveOverlayUntilMs = now + kCameraSaveOverlayMs;
+      g_pet.cameraSavedOk            = ok;
+      if (ok && now - g_pet.lastCameraRewardMs >= kCameraRewardCdMs) {
+        g_pet.lastCameraRewardMs = now;
+        changeHappiness(+8, now);
+        playSound(Sound::Love);
+      }
+      break;
+    }
+    case Cmd::PhotoView:
+      rewardGalleryView(now);
+      break;
+    case Cmd::PhotoDelete:
+      photo_store::deleteByDisplayIndex((uint8_t)c.arg);
+      pixelPhotoCacheClear();
+      break;
+#else
+    case Cmd::CameraOpen:
+    case Cmd::CameraClose:
+    case Cmd::CameraShutter:
+    case Cmd::PhotoView:
+    case Cmd::PhotoDelete:
+      break;
+#endif
+#if TARGET_HAS_WIFI
+    case Cmd::ParentOn:  parentServerEnable();  break;
+    case Cmd::ParentOff: parentServerDisable(); break;
+    case Cmd::WifiStart:
+      wifiSetupBegin();
+      g_settings.wifiSetupOpen = true;
+      break;
+    case Cmd::WifiCancel:
+      wifiSetupCancel();
+      g_settings.wifiSetupOpen = false;
+      break;
+#else
+    default: break;
+#endif
+  }
+}
+
+static void handleTouchPixel(int tx, int ty, bool pressed, bool wasPressed, uint32_t now) {
+  if (wasPressed) g_motion.lastInteractionMs = now;
+  pixel_app::Command c = pixel_app::touch(g_portrait, pixelView(now), tx, ty, wasPressed, pressed);
+  runPixelCommand(c, now);
+}
+#endif  // TARGET_PIXEL_UI
+
+static void presentLandscape() {
+#if TARGET_PIXEL_UI
+  setPortrait(false);
+#endif
+  g_canvas.pushSprite(0, 0);
+}
+
 static void render(uint32_t now) {
   applyDisplayPower(now);
 #if TARGET_HAS_CAMERA
@@ -4361,6 +5136,10 @@ static void render(uint32_t now) {
   if (g_displayPowerMode == 2) return;
   if (now - g_lastDrawMs < 33) return;
   g_lastDrawMs = now;
+#if TARGET_PIXEL_UI
+  renderPixel(now);
+  return;
+#endif
 
   Scene currentScene = (Scene)(g_pet.persisted.selectedScene < kSceneCount
                                  ? g_pet.persisted.selectedScene : 0);
@@ -4413,7 +5192,7 @@ static void render(uint32_t now) {
       drawBedtimeSleepAnim(g_canvas, animElapsed,
                             (AnimalType)(g_pet.persisted.animal & 3));
     }
-    g_canvas.pushSprite(0, 0);
+    presentLandscape();
     return;
   }
 
@@ -4426,7 +5205,7 @@ static void render(uint32_t now) {
                          (AnimalType)(g_pet.persisted.animal & 3),
                          elapsed,
                          currentPhase());
-    g_canvas.pushSprite(0, 0);
+    presentLandscape();
     return;
   }
 
@@ -4886,7 +5665,7 @@ static void render(uint32_t now) {
     drawTimerExpiryOverlay(g_canvas, now, g_pet.timerExpiredAtMs);
   }
 
-  g_canvas.pushSprite(0, 0);
+  presentLandscape();
 }
 
 // ─── Boot-time WiFi/NTP sync ─────────────────────────────────────────────────
@@ -4941,6 +5720,9 @@ static void bootSyncTask(void* /*param*/) {
     if (wifiIsConnected()) {
       uint32_t epoch = (uint32_t)time(nullptr);
       fetchWorldIfStale(epoch);
+      // Only records whether an update exists; installing is the parent's
+      // call, from the parent web page.
+      ota::check();
     }
   }
   wifiPowerOff();
@@ -5023,6 +5805,42 @@ static void showCityGreeting() {
     delay(33);
   }
 }
+
+#if TARGET_PIXEL_UI
+// Portrait splash: runs until the boot sync is done (at least 2.5 s, at most
+// 14 s), then greets the city if one is known.
+static void showPixelSplash() {
+  setPortrait(true);
+  const uint32_t start = millis();
+  constexpr uint32_t kMinMs = 3000, kMaxMs = 14000;
+  char status[48] = "WAKING UP...";
+  uint32_t doneAt = 0;
+  while (true) {
+    const uint32_t e = millis() - start;
+    bool ready = g_syncStage == SyncStage::Done;
+#if TARGET_HAS_LLM
+    ready = ready && g_voiceSetupDone;
+#endif
+    if (!doneAt && ((ready && e >= kMinMs) || e >= kMaxMs)) {
+      doneAt = e;
+      const WorldLocation& loc = worldLocation();
+      if (loc.valid && loc.city[0]) {
+        snprintf(status, sizeof status, "HELLO FROM %s!", loc.city);
+        for (char* q = status; *q; ++q) if (*q >= 'a' && *q <= 'z') *q -= 32;
+      } else {
+        snprintf(status, sizeof status, "READY!");
+      }
+    } else if (!doneAt && e > 2200) {
+      snprintf(status, sizeof status, "%s", g_syncStage == SyncStage::Done ? "ALMOST READY..." : "SETTING THE CLOCK...");
+    }
+    if (doneAt && e - doneAt > 1200) break;
+    const float progress = doneAt ? 1.0f : fminf((float)e / kMinMs, ready ? 1.0f : 0.8f);
+    pixel_app::drawSplash(g_portrait, e, progress, status);
+    g_portrait.pushSprite(0, 0);
+    delay(33);
+  }
+}
+#endif
 
 static void showStartscreen() {
   uint32_t start = millis();
@@ -5590,6 +6408,11 @@ void setup() {
     while (true) delay(1000);
   }
   g_canvas.setTextSize(2);
+#if TARGET_PIXEL_UI
+  g_portrait.setPsram(true);
+  g_portrait.setColorDepth(16);
+  g_portrait.createSprite(TARGET_DISPLAY_H, TARGET_DISPLAY_W);   // 240x320
+#endif
 
   screenshot::begin(&g_canvas);
   screenshot::registerAnimalAccessors(
@@ -5607,6 +6430,17 @@ void setup() {
   //   1) honour the parental 30-min lockout if it's still active,
   //   2) apply the saved brightness/volume in time for the splash itself.
   Serial.println(F("[boot] BOOT 4 canvas + speaker ready"));
+
+  // Content packs (storage partition): pets installed over WiFi.
+  packs::begin();
+#if TARGET_PIXEL_UI
+  // The pets on this device (none on a new device: the kid adopts an egg).
+  packs::setActive("");
+  pets::begin();
+  if (pets::Pet* p = pets::active()) g_pet.persisted.needs = p->needs;
+  pixel_art::scanScenes();
+  steps::begin();
+#endif
 
   if (!loadPersisted(g_pet.persisted)) {
     g_pet.persisted.needs = { 60, 100, 100 };
@@ -5765,6 +6599,17 @@ void setup() {
   // splash text and the subsequent pet picker render in the chosen
   // language.
   bool firstRun = !g_pet.persisted.languageChosen;
+#if TARGET_PIXEL_UI
+  // The pixel UI is English-only and shows a content-pack pet, so the
+  // landscape language + animal pickers are skipped.
+  if (firstRun) {
+    g_pet.persisted.language       = 1;   // English
+    g_lang                         = 1;
+    g_pet.persisted.languageChosen = 1;
+    savePersisted(g_pet.persisted);
+    firstRun = false;
+  }
+#endif
   if (firstRun) {
     g_pet.persisted.language = runFirstRunLangPicker();
     g_lang = g_pet.persisted.language;
@@ -5807,12 +6652,17 @@ void setup() {
 #endif  // TARGET_HAS_LLM
 
   // Splash screen — only reached if the lockout check let us through.
+#if TARGET_PIXEL_UI
+  showPixelSplash();
+#else
   showStartscreen();
+#endif
   Serial.println(F("[boot] BOOT 7 splash done"));
 
   // If the boot-sync task takes longer than the splash, keep polling here
-  // with a progress overlay until Done or hard timeout (12 s).
-  if (g_syncStage != SyncStage::Done) {
+  // with a progress overlay until Done or hard timeout (12 s). The pixel
+  // splash already waits for the sync itself.
+  if (!TARGET_PIXEL_UI && g_syncStage != SyncStage::Done) {
     uint32_t waitStart = millis();
     while (g_syncStage != SyncStage::Done && millis() - waitStart < 12000) {
       drawSyncProgressOverlay(g_canvas, (uint8_t)g_syncStage);
@@ -5903,7 +6753,10 @@ void setup() {
 #endif
 
   // Brief "Hello from <city>!" — shown only when ip-api gave us a city.
+  // The pixel splash already greets the city.
+#if !TARGET_PIXEL_UI
   showCityGreeting();
+#endif
 
   // Pet picker — runs after the splash on first boot.
   if (firstRun) {
@@ -6699,6 +7552,12 @@ void loop() {
   // Sustained gentle rocking → rocked to sleep. The flash shows Sleepy
   // for a moment, the Yawn sample plays, and forceSleep then takes over
   // so the next render switches the face to Sleeping.
+#if TARGET_PIXEL_UI
+  if ((funEvent || lullabyEvent) && pets::active() && pets::active()->g.stage == growth::Stage::Egg) {
+    warmEgg(now);
+    funEvent = lullabyEvent = false;
+  }
+#endif
   if (lullabyEvent && !sleeping && !g_settings.open) {
     flashFace(Face::Sleepy, 800, now);
     playSound(Sound::Yawn);

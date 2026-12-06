@@ -42,3 +42,7 @@ release-bins/
 # uv virtualenv inside tools/. uv.lock IS tracked for reproducibility,
 # the .venv directory is per-machine and must not be committed.
 tools/.venv/
+
+# The kid's name for device builds (see src/owner.local.example.h). Personal:
+# never commit it.
+src/owner.local.h
