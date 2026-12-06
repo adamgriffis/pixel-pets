@@ -35,7 +35,7 @@ if [ -n "${SDL2_SRC:-}" ]; then export EMCC_LOCAL_PORTS="sdl2=$SDL2_SRC"; fi
 
 COMMON=(
   -std=gnu++17 "$OPT" -sUSE_SDL=2
-  -DTARGET_SIM=1 -DM5GFX_BOARD=board_M5StackCoreS3 -DM5GFX_SCALE=2
+  -DTARGET_SIM=1 -DM5GFX_BOARD=board_M5StackCoreS3 -DM5GFX_SCALE=2 -DM5GFX_ROTATION=1
   -Wno-deprecated-declarations
   -DARDUINOJSON_ENABLE_ARDUINO_STRING=1 -DARDUINOJSON_ENABLE_ARDUINO_STREAM=0 -DARDUINOJSON_ENABLE_ARDUINO_PRINT=0
   -I"$SIM_DIR/shim" -I"$ROOT/src"
@@ -54,6 +54,8 @@ SRCS=(
   "$ROOT/src/screenshot.cpp"
   "$ROOT/src/sounds/sounds.cpp"
   "$ROOT/src/packs.cpp"
+  "$ROOT/src/ui/pixel_ui.cpp"
+  "$ROOT/src/ui/pixel_home.cpp"
   # simulator glue
   "$SIM_DIR/sim_main.cpp"
   "$SIM_DIR/sim_platform.cpp"
@@ -64,19 +66,28 @@ SRCS=(
 while IFS= read -r f; do SRCS+=("$f"); done < <(
   find "$DEPS/M5GFX/src" -name '*.cpp' ! -name 'Panel_M5HDMI.cpp' | sort)
 
-# Compile in parallel; each object is rebuilt only when its source is newer.
+# Compile in parallel; each object is rebuilt only when its source is newer
+# (or when the compile flags changed since the last build).
+mkdir -p "$OBJ"
+FLAGS_SIG="$(printf '%s\n' "${COMMON[@]}" | sha1sum | cut -c1-12)"
+if [ "$(cat "$OBJ/.flags" 2>/dev/null)" != "$FLAGS_SIG" ]; then FORCE=1; fi
+# Firmware/sim sources also rebuild when any of their headers changed.
+NEWEST_HDR="$(find "$ROOT/src" "$SIM_DIR/shim" -name '*.h' -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)"
 OBJS=()
 pids=()
 for src in "${SRCS[@]}"; do
   obj="$OBJ/$(echo "${src#"$ROOT"/}" | tr '/.' '__').o"
   OBJS+=("$obj")
-  if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ] || [ -n "${FORCE:-}" ]; then
+  stale=
+  case "$src" in "$DEPS"/*) ;; *) [ "$NEWEST_HDR" -nt "$obj" ] && stale=1 ;; esac
+  if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ] || [ -n "${FORCE:-}" ] || [ -n "$stale" ]; then
     em++ "${COMMON[@]}" -c "$src" -o "$obj" &
     pids+=($!)
     if [ "${#pids[@]}" -ge "$(nproc)" ]; then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi
   fi
 done
 for p in "${pids[@]}"; do wait "$p"; done
+echo "$FLAGS_SIG" > "$OBJ/.flags"
 
 # Content packs from packs/src, embedded into the in-memory FS at /fs/packs.
 rm -rf "$OBJ/packs"

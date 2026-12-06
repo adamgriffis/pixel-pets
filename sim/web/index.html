@@ -17,13 +17,13 @@
   * { box-sizing: border-box; min-width: 0 }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
          background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { width: min(100%, 700px); display: grid; gap: 18px; justify-items: center }
+  main { width: min(100%, 440px); display: grid; gap: 18px; justify-items: center }
   h1 { font-size: 22px; line-height: 1.1; margin: 0; font-weight: 650 }
   .device { width: 100%; background: linear-gradient(160deg, #3a3d43, var(--shell) 40%, #222428);
             border-radius: clamp(18px, 4vw, 34px); padding: clamp(14px, 3.6vw, 30px) clamp(14px, 3.6vw, 30px) clamp(22px, 5vw, 44px);
             box-shadow: 0 18px 50px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.12), inset 0 0 0 2px #45484f; }
   .glass { border-radius: 8px; padding: 6px; background: #0b0c0e; box-shadow: inset 0 0 0 1px #000 }
-  canvas { display: block; width: 100%; aspect-ratio: 4 / 3; height: auto; border-radius: 3px;
+  canvas { display: block; width: 100%; height: auto; border-radius: 3px;
            background: #000; touch-action: none; image-rendering: pixelated; cursor: pointer }
   .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: center }
   button { font: inherit; font-size: 15px; min-height: 44px; padding: 0 16px; border-radius: 10px; cursor: pointer;
@@ -45,7 +45,7 @@
 <main>
   <h1>Pixel Pets simulator</h1>
   <div class="device"><div class="glass">
-    <canvas id="canvas" width="640" height="480" oncontextmenu="event.preventDefault()" tabindex="-1" aria-label="Pet screen"></canvas>
+    <canvas id="canvas" width="480" height="640" oncontextmenu="event.preventDefault()" tabindex="-1" aria-label="Pet screen"></canvas>
   </div></div>
   <div class="row">
     <span id="status">Loading…</span>

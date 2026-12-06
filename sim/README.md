@@ -34,3 +34,10 @@ downloadable artifact.
 - No sound yet (M5Unified's SDL speaker needs threads; the browser build has none).
 - No IMU, so shake/tilt gestures can't be triggered.
 - Network features show their offline/failed state.
+
+## Portrait pixel UI
+
+The simulator builds with `TARGET_PIXEL_UI` on, like the `visu` (CoreS3
+Lite) firmware. The window is portrait (`M5GFX_ROTATION=1`): the home
+screen draws upright at 240x320, and screens not yet ported to the pixel
+UI draw in landscape, so they show sideways, the same as on the device.

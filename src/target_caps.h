@@ -113,3 +113,22 @@
 #ifndef TARGET_DISPLAY_ROTATION
 #  define TARGET_DISPLAY_ROTATION  1
 #endif
+
+// Pixel UI: the portrait (240x320) keychain-style home screen from
+// src/ui/. On for the Lite build (visu) and the simulator. Screens that
+// are not ported yet still draw in landscape, so they show sideways.
+//   TARGET_PORTRAIT_ROTATION  M5.Display.setRotation() value for portrait
+#ifndef TARGET_PIXEL_UI
+#  if defined(TARGET_VISU) || defined(TARGET_SIM)
+#    define TARGET_PIXEL_UI  1
+#  else
+#    define TARGET_PIXEL_UI  0
+#  endif
+#endif
+#ifndef TARGET_PORTRAIT_ROTATION
+#  if defined(TARGET_SIM)
+#    define TARGET_PORTRAIT_ROTATION  3
+#  else
+#    define TARGET_PORTRAIT_ROTATION  0   // TODO: confirm upright on a real CoreS3
+#  endif
+#endif

@@ -29,6 +29,9 @@
 #include "world.h"
 #include "ota.h"
 #include "packs.h"
+#if TARGET_PIXEL_UI
+#include "ui/pixel_home.h"
+#endif
 
 #if TARGET_HAS_LLM
 // ─── Voice — System-Prompt ──────────────────────────────────────────────────
@@ -4243,6 +4246,11 @@ static void detectTwoFingerGesture(uint32_t now) {
   // the next frame may flip into hold or spread once thresholds cross.
 }
 
+#if TARGET_PIXEL_UI
+static bool g_portraitMode = false;   // display is in portrait for the home
+static void handleTouchHome(int tx, int ty, bool pressed, bool wasPressed, uint32_t now);
+#endif
+
 static void handleTouch(uint32_t now) {
   if (M5.Touch.getCount() == 0) return;
   auto t = M5.Touch.getDetail(0);
@@ -4344,6 +4352,9 @@ static void handleTouch(uint32_t now) {
   else if (g_pet.galleryMode)      handleTouchGalleryMode (tx, ty, pressed, wasPressed, now);
 #endif
   else if (g_settings.open)        handleTouchSettings    (tx, ty, pressed, wasPressed, now);
+#if TARGET_PIXEL_UI
+  else if (g_portraitMode)         handleTouchHome        (tx, ty, pressed, wasPressed, now);
+#endif
   else                             handleTouchPet         (tx, ty, pressed, wasPressed, now);
 }
 
@@ -4352,6 +4363,136 @@ static void handleTouch(uint32_t now) {
 #if TARGET_HAS_CAMERA
 static void updateCameraState(uint32_t now);   // forward decl (def. weiter unten)
 #endif
+
+#if TARGET_PIXEL_UI
+// ─── Portrait pixel home (src/ui) ───────────────────────────────────────────
+static M5Canvas g_portrait(&M5.Display);
+
+static void setPortrait(bool on) {
+  if (on == g_portraitMode) return;
+  g_portraitMode = on;
+  M5.Display.setRotation(on ? TARGET_PORTRAIT_ROTATION : TARGET_DISPLAY_ROTATION);
+}
+
+static packs::PetState homePetState() {
+  const Needs& n = g_pet.persisted.needs;
+  Face f = g_pet.face;
+  if ((int32_t)(g_pet.flashUntilMs - millis()) > 0) f = g_pet.flashFace;
+  switch (f) {
+    case Face::Sleeping:
+    case Face::Sleepy:   return packs::PetState::Sleeping;
+    case Face::Happy: case Face::Excited: case Face::Love:
+    case Face::Laughing: case Face::Eating:
+                         return packs::PetState::Happy;
+    case Face::Sad:      return n.fullness < 30 ? packs::PetState::Hungry
+                                                : packs::PetState::Sick;
+    default: break;
+  }
+  if (isDirty() && n.happiness < 30) return packs::PetState::Sick;
+  if (n.fullness < 20) return packs::PetState::Hungry;
+  return packs::PetState::Idle;
+}
+
+static pixel_home::View homeView(uint32_t now) {
+  static char timeBuf[12];
+  pixel_home::View v{};
+  v.now       = now;
+  v.needs     = g_pet.persisted.needs;
+  v.phase     = currentPhase();
+  v.petState  = homePetState();
+  v.sleeping  = v.petState == packs::PetState::Sleeping;
+  int hh = -1, mm = 0;
+  m5::rtc_datetime_t dt;
+  if (M5.Rtc.getDateTime(&dt) && dt.date.year >= 2024) {
+    hh = dt.time.hours; mm = dt.time.minutes;
+  } else {
+    time_t t = time(nullptr);           // system clock (the simulator has no RTC)
+    struct tm lt;
+    if (t > 1704067200 && localtime_r(&t, &lt)) { hh = lt.tm_hour; mm = lt.tm_min; }
+  }
+  if (hh >= 0) {
+    snprintf(timeBuf, sizeof timeBuf, "%d:%02d %s", hh % 12 ? hh % 12 : 12, mm,
+             hh < 12 ? "AM" : "PM");
+  } else {
+    strcpy(timeBuf, "--:--");
+  }
+  v.timeText  = timeBuf;
+  v.battery   = M5.Power.getBatteryLevel();
+  v.charging  = M5.Power.isCharging();
+  v.pileCount = g_pet.pileCount;
+  v.pileX     = g_pet.pileX;
+  Scene sc = (Scene)(g_pet.persisted.selectedScene < kSceneCount
+                       ? g_pet.persisted.selectedScene : 0);
+  v.canGames  = sceneHasActivity(sc) && activityCooldownRemainingSec(sc) == 0 &&
+                activityHasEnoughEnergy(sc);
+  v.canTravel = travelCooldownRemainingSec() == 0 && travelHasEnoughEnergy();
+  v.apples    = g_pet.persisted.apples;
+  v.berries   = g_pet.persisted.berries;
+  v.fish      = g_pet.persisted.fish;
+  v.hasFood   = v.apples + v.berries + v.fish > 0;
+  v.petName   = packs::hasActivePet() ? packs::activeName() : "";
+  return v;
+}
+
+// Home is only shown when nothing else owns the screen. Short legacy
+// animations (toy play, media, friends playback) still use the old view.
+static bool homeEligible() {
+  return !g_pet.timerExpiring && g_pet.toyPlayStartMs == 0 &&
+         g_pet.mediaActive == Media::None && !g_pet.friendsPlaybackActive;
+}
+
+static void renderHome(uint32_t now) {
+  setPortrait(true);
+  pixel_home::draw(g_portrait, homeView(now));
+  g_portrait.pushSprite(0, 0);
+}
+
+static void handleTouchPet(int tx, int ty, bool pressed, bool wasPressed, uint32_t now);
+static void tapLegacy(const Rect& r, uint32_t now) {
+  handleTouchPet(r.x + r.w / 2, r.y + r.h / 2, true, true, now);
+}
+
+static void handleTouchHome(int tx, int ty, bool pressed, bool wasPressed, uint32_t now) {
+  using pixel_home::Action;
+  pixel_home::View v = homeView(now);
+  Action a = pixel_home::touch(g_portrait, v, tx, ty, wasPressed, pressed);
+  switch (a) {
+    case Action::None: break;
+    case Action::PetTap:    tapLegacy(kBtnGreetRect, now);  break;
+    case Action::PetTickle: tapLegacy(kBtnTickleRect, now); pixel_home::say("HEE HEE!", now); break;
+    case Action::Feed:
+      if (tryFeedFromInventory(now, petHeadX(), petHeadY())) pixel_home::say("YUM! THANK YOU", now);
+      else pixel_home::say("NO FOOD. TRY GATHER", now);
+      break;
+    case Action::Gather:   tapLegacy(kForagingButtonRect, now); break;
+    case Action::Play:     tapLegacy(kToyButtonRect, now);      break;
+    case Action::Clean:
+      if (g_pet.pileCount > 0) tapLegacy(kCleaningButtonRect, now);
+      else pixel_home::say("ALREADY CLEAN!", now);
+      break;
+    case Action::Sleep:    tapLegacy(kBtnSleepRect, now); pixel_home::say("GOOD NIGHT", now); break;
+    case Action::Games:
+      if (v.canGames) tapLegacy(kActivityButtonRect, now);
+      else pixel_home::say("TOO TIRED TO PLAY", now);
+      break;
+    case Action::Travel:
+      if (v.canTravel) tapLegacy(kTravelButtonRect, now);
+      else pixel_home::say("NEED A REST FIRST", now);
+      break;
+    case Action::Sport:    tapLegacy(kSportButtonRect, now);  break;
+    case Action::Media:    tapLegacy(kMediaButtonRect, now);  break;
+    case Action::Timer:    tapLegacy(kClockTouchRect, now);   break;
+    case Action::Settings: tapLegacy(kGearButtonRect, now);   break;
+  }
+}
+#endif  // TARGET_PIXEL_UI
+
+static void presentLandscape() {
+#if TARGET_PIXEL_UI
+  setPortrait(false);
+#endif
+  g_canvas.pushSprite(0, 0);
+}
 
 static void render(uint32_t now) {
   applyDisplayPower(now);
@@ -4415,7 +4556,7 @@ static void render(uint32_t now) {
       drawBedtimeSleepAnim(g_canvas, animElapsed,
                             (AnimalType)(g_pet.persisted.animal & 3));
     }
-    g_canvas.pushSprite(0, 0);
+    presentLandscape();
     return;
   }
 
@@ -4428,7 +4569,7 @@ static void render(uint32_t now) {
                          (AnimalType)(g_pet.persisted.animal & 3),
                          elapsed,
                          currentPhase());
-    g_canvas.pushSprite(0, 0);
+    presentLandscape();
     return;
   }
 
@@ -4691,6 +4832,9 @@ static void render(uint32_t now) {
     sv.pipMode              = (g_pet.persisted.pipMode != 0);
     drawSettingsScreen(g_canvas, sv);
   } else {
+#if TARGET_PIXEL_UI
+    if (homeEligible()) { renderHome(now); return; }
+#endif
     Face f = g_pet.face;
     if ((int32_t)(g_pet.flashUntilMs - now) > 0) f = g_pet.flashFace;
     // Snuggle override — once warmed up the pet has its eyes shut. After
@@ -4888,7 +5032,7 @@ static void render(uint32_t now) {
     drawTimerExpiryOverlay(g_canvas, now, g_pet.timerExpiredAtMs);
   }
 
-  g_canvas.pushSprite(0, 0);
+  presentLandscape();
 }
 
 // ─── Boot-time WiFi/NTP sync ─────────────────────────────────────────────────
@@ -5595,6 +5739,11 @@ void setup() {
     while (true) delay(1000);
   }
   g_canvas.setTextSize(2);
+#if TARGET_PIXEL_UI
+  g_portrait.setPsram(true);
+  g_portrait.setColorDepth(16);
+  g_portrait.createSprite(TARGET_DISPLAY_H, TARGET_DISPLAY_W);   // 240x320
+#endif
 
   screenshot::begin(&g_canvas);
   screenshot::registerAnimalAccessors(
@@ -5615,6 +5764,12 @@ void setup() {
 
   // Content packs (storage partition): pets installed over WiFi.
   packs::begin();
+#if TARGET_PIXEL_UI
+  // The pixel home needs a pet to show: default to the first pack.
+  if (!packs::hasActivePet() && packs::count() > 0) {
+    packs::setActive(packs::info(0)->id);
+  }
+#endif
 
   if (!loadPersisted(g_pet.persisted)) {
     g_pet.persisted.needs = { 60, 100, 100 };
@@ -5773,6 +5928,17 @@ void setup() {
   // splash text and the subsequent pet picker render in the chosen
   // language.
   bool firstRun = !g_pet.persisted.languageChosen;
+#if TARGET_PIXEL_UI
+  // The pixel UI is English-only and shows a content-pack pet, so the
+  // landscape language + animal pickers are skipped.
+  if (firstRun) {
+    g_pet.persisted.language       = 1;   // English
+    g_lang                         = 1;
+    g_pet.persisted.languageChosen = 1;
+    savePersisted(g_pet.persisted);
+    firstRun = false;
+  }
+#endif
   if (firstRun) {
     g_pet.persisted.language = runFirstRunLangPicker();
     g_lang = g_pet.persisted.language;
