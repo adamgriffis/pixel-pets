@@ -289,6 +289,8 @@ bool              g_parentMdnsRunning  = false;
 bool              g_parentRunning      = false;
 char              g_parentIp[20]       = {0};
 bool              g_parentPendingLimit = false;
+bool              g_parentFindRequest  = false;
+bool              g_parentStayOn       = false;
 uint8_t           g_parentNewLimit     = 30;
 uint32_t          g_parentLastReqMs    = 0;
 constexpr uint32_t kParentIdleOffMs    = 30UL * 60UL * 1000UL;   // 30 min
@@ -1715,6 +1717,21 @@ static String parentRenderHtml() {
           : F("Change applies the next time the pet is touched. "
               "Page refreshes every 10 s.");
   h += F("</p></form>");
+  h += F("<h2>Find my pet</h2>"
+         "<form method='POST' action='/find'>"
+         "<button type='submit'>Ring the pet</button>"
+         "<p class='note'>Chirps loudly and flashes the screen until someone taps it "
+         "(5 minutes at most). Works only while the device is on and connected to this Wi-Fi.</p>"
+         "</form><form method='POST' action='/stay' style='margin-top:10px'>");
+  h += g_parentStayOn ? F("<input type='hidden' name='on' value='0'><button type='submit'>"
+                          "Stop staying on Wi-Fi</button>")
+                      : F("<input type='hidden' name='on' value='1'><button type='submit'>"
+                          "Stay on home Wi-Fi</button>");
+  h += F("<p class='note'>Keeps this page reachable whenever the pet is switched on, so "
+         "Ring works without turning the parent page on first. Uses more battery. "
+         "A switched-off or flat device can't ring.</p></form>");
+  if (g_parentWeb.hasArg("found"))
+    h += F("<p class='note' style='color:#cda3ff'>Ringing now.</p>");
 #if TARGET_PIXEL_UI
   h += pets_web::parentPageSection();
 #endif
@@ -1747,6 +1764,23 @@ static void parentHandleSave() {
   g_parentWeb.send(303, "text/plain", "");
 }
 
+static void parentHandleFind() {
+  g_parentLastReqMs   = millis();
+  g_parentFindRequest = true;
+  g_parentWeb.sendHeader("Location", "/?found=1", true);
+  g_parentWeb.send(303, "text/plain", "");
+}
+
+static void parentHandleStay() {
+  g_parentLastReqMs = millis();
+  g_parentStayOn    = g_parentWeb.arg("on") == "1";
+  Preferences p;
+  if (p.begin("pixel", false)) { p.putBool("fnd", g_parentStayOn); p.end(); }
+  WiFi.setSleep(g_parentStayOn);
+  g_parentWeb.sendHeader("Location", "/", true);
+  g_parentWeb.send(303, "text/plain", "");
+}
+
 static void parentStart() {
   if (g_parentRunning) return;
   g_parentLastReqMs = millis();   // start the idle clock
@@ -1756,6 +1790,8 @@ static void parentStart() {
 
   g_parentWeb.on("/",     HTTP_GET,  parentHandleRoot);
   g_parentWeb.on("/save", HTTP_POST, parentHandleSave);
+  g_parentWeb.on("/find", HTTP_POST, parentHandleFind);
+  g_parentWeb.on("/stay", HTTP_POST, parentHandleStay);
 #if TARGET_HAS_WIFI
   ota::registerRoutes(g_parentWeb);
   packs_web::registerRoutes(g_parentWeb);
@@ -1771,6 +1807,9 @@ static void parentStart() {
     g_parentMdnsRunning = true;
   }
   g_parentRunning = true;
+  // Modem sleep keeps an always-on page affordable; requests take a little
+  // longer to answer.
+  if (g_parentStayOn) WiFi.setSleep(true);
   parentTransition(ParentServerState::Running);
   // Parent is looking at the page now: refresh "update available".
   ota::check();
@@ -1821,10 +1860,30 @@ bool    parentServerHasPendingLimit()   { return g_parentPendingLimit; }
 uint8_t parentServerPendingLimit()      { return g_parentNewLimit; }
 void    parentServerClearPendingLimit() { g_parentPendingLimit = false; }
 
+bool parentServerTakeFindRequest() {
+  const bool r = g_parentFindRequest;
+  g_parentFindRequest = false;
+  return r;
+}
+
+bool parentServerStayOn() { return g_parentStayOn; }
+
+void parentServerBootStart() {
+  Preferences p;
+  if (p.begin("pixel", true)) { g_parentStayOn = p.getBool("fnd", false); p.end(); }
+  if (g_parentStayOn) parentServerEnable();
+}
+
 void parentServerTick() {
   switch (g_parentState) {
     case ParentServerState::Off:
+      return;
     case ParentServerState::Failed:
+      // Stay-on: the router may be back (or Friends took the radio); retry.
+      if (g_parentStayOn && millis() - g_parentStateAt > 60000UL) {
+        parentTransition(ParentServerState::Off);
+        parentServerEnable();
+      }
       return;
     case ParentServerState::Connecting:
       if (WiFi.status() == WL_CONNECTED) {
@@ -1852,7 +1911,7 @@ void parentServerTick() {
 #endif
       // Auto-shutdown after 30 min without any HTTP request — WiFi
       // continuously on is the single biggest battery drain.
-      if (millis() - g_parentLastReqMs > kParentIdleOffMs) {
+      if (!g_parentStayOn && millis() - g_parentLastReqMs > kParentIdleOffMs) {
         Serial.println(F("[parent] 30 min idle — auto-disable"));
         parentStop();
       }

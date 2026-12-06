@@ -82,6 +82,7 @@ Command touchGallery(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
 void    drawTimer(M5Canvas& c, const View& v);
 Command touchTimer(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
 void    drawAlarm(M5Canvas& c, const View& v);
+void    drawFindAlarm(M5Canvas& c, const View& v);
 void    drawGiftArrival(M5Canvas& c, const View& v, int petX, int feet);
 void    timerBadge(M5Canvas& c, const View& v, int x, int y);
 // Big pixel text (Silkscreen scaled up) with a drop shadow.

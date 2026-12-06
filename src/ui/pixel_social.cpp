@@ -444,4 +444,15 @@ void drawAlarm(M5Canvas& c, const View& v) {
   label(c, "TAP TO STOP", kW / 2, 232, middle_center, true, flash ? kWhite : kInk);
 }
 
+// Whole screen flashes so the device is easy to spot in a dark room.
+void drawFindAlarm(M5Canvas& c, const View& v) {
+  const uint32_t now = v.now;
+  const bool flash = (now / 200) % 2;
+  c.fillScreen(flash ? kWhite : kHeart);
+  bigText(c, "HERE I AM!", kW / 2, 70, 2, flash ? kHeart : kWhite);
+  const int hop = (int)(fabsf(sinf(now / 140.0f)) * 22);
+  drawPetAt(c, kW / 2, 220 - hop, PetState::Laughing, now, 2);
+  label(c, "TAP TO STOP", kW / 2, 270, middle_center, true, flash ? kInk : kWhite);
+}
+
 }  // namespace pixel_app

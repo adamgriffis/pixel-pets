@@ -236,3 +236,12 @@ void               parentServerSetStats(const ParentServerStats& s);
 bool    parentServerHasPendingLimit();
 uint8_t parentServerPendingLimit();
 void    parentServerClearPendingLimit();
+
+// Find my pet. The parent page's Find button sets a request that main.cpp
+// takes once and answers with a loud alarm until someone taps the screen.
+bool    parentServerTakeFindRequest();
+// "Stay on home Wi-Fi": the parent page keeps running (no 30-min idle
+// shutdown, modem sleep on) and starts at boot, so Find works whenever the
+// device is switched on. Saved in NVS.
+bool    parentServerStayOn();
+void    parentServerBootStart();   // call once after wifiLoadCreds()

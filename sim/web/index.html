@@ -51,6 +51,7 @@
     <span id="status">Loading…</span>
     <button id="skip6h" type="button" title="Moves the pets' clock forward">Skip 6 hours</button>
     <label>Owner <input id="owner" maxlength="15" size="8" placeholder="Name" title="The kid's name the pets use"></label>
+    <button id="ring" type="button" title="What the parent page's Find my pet button does">Ring (find my pet)</button>
     <button id="growup" type="button" title="The pet that's out grows up (unlocks its album card)">Grow up now</button>
     <label class="file"><input id="pack" type="file" accept=".pxpk"><span>Add pet (.pxpk)</span></label>
     <button id="reset" type="button">Reset pets</button>
@@ -110,6 +111,7 @@
   const fillOwner = () => { const n = call('sim_owner', 'string', [], []); if (n === null) return setTimeout(fillOwner, 500); ownerEl.value = n; };
   setTimeout(fillOwner, 1500);
   ownerEl.addEventListener('change', () => { call('sim_set_owner', null, ['string'], [ownerEl.value]); ownerEl.value = call('sim_owner', 'string', [], []) || ''; statusEl.textContent = 'Owner saved'; });
+  document.getElementById('ring').addEventListener('click', () => { call('sim_ring', null, [], []); statusEl.textContent = 'Ringing: tap the screen to stop'; });
   document.getElementById('growup').addEventListener('click', () => { call('sim_grow_up', null, [], []); statusEl.textContent = 'Growing up...'; });
   pack.addEventListener('change', async () => {
     const f = pack.files[0]; if (!f) return;

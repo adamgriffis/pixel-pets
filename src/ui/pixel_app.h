@@ -37,6 +37,7 @@ struct View {
   bool           timerActive;
   uint32_t       timerLeftMs, timerTotalMs;
   bool           timerAlarm;     // expired, ringing
+  bool           findRinging;    // parent rang "find my pet"
   // Friends (two pets meet over ESP-NOW).
   bool           friendsOpen;    // a session is running
   uint8_t        friendsState;   // FriendsState
@@ -87,7 +88,7 @@ enum class Cmd : uint8_t {
   ChooseScene,                   // arg: scene index, -1 = pet's home
   ParentOn, ParentOff, WifiStart, WifiCancel,
   TimerStart,                    // arg: seconds
-  TimerStop, TimerDismiss,
+  TimerStop, TimerDismiss, FindStop,
   FriendsStart, FriendsMeet, FriendsLeave,
   FriendsSend,                   // arg: FriendsItemKind
   CameraOpen, CameraClose,

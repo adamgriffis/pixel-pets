@@ -844,6 +844,7 @@ void draw(M5Canvas& c, const View& v) {
     friendsClosedMs = 0;
   }
   if (v.timerAlarm) drawAlarm(c, v);
+  if (v.findRinging) drawFindAlarm(c, v);
   if (g_wiping) {
     const float p = (v.now - g_wipeStart) / (float)kWipeMs;
     if (p >= 0.5f && g_screen != g_wipeTo) {
@@ -856,6 +857,7 @@ void draw(M5Canvas& c, const View& v) {
 }
 
 Command touch(M5Canvas& c, const View& v, int x, int y, bool wasPressed, bool pressed) {
+  if (v.findRinging) return wasPressed ? Command{Cmd::FindStop, 0} : Command{};
   if (v.timerAlarm) return wasPressed ? Command{Cmd::TimerDismiss, 0} : Command{};
   if (g_wiping) return {};
   switch (g_screen) {

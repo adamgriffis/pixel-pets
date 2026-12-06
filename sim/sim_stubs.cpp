@@ -1,6 +1,7 @@
 // Offline stand-ins for the network modules (net.cpp, webradio.cpp,
 // pip_link.cpp), which talk to ESP-IDF WiFi / ESP-NOW / I2S directly and
 // are not built for the simulator. Everything reports "not connected".
+#include <emscripten.h>
 #include "net.h"
 #include "webradio.h"
 #include "pip_link.h"
@@ -70,6 +71,12 @@ void              parentServerSetStats(const ParentServerStats&) {}
 bool    parentServerHasPendingLimit() { return false; }
 uint8_t parentServerPendingLimit() { return 0; }
 void    parentServerClearPendingLimit() {}
+// The simulator page's "Ring" button stands in for the parent page.
+static bool g_simRing = false;
+extern "C" EMSCRIPTEN_KEEPALIVE void sim_ring() { g_simRing = true; }
+bool    parentServerTakeFindRequest() { const bool r = g_simRing; g_simRing = false; return r; }
+bool    parentServerStayOn() { return false; }
+void    parentServerBootStart() {}
 
 // ── Web radio ───────────────────────────────────────────────────────────────
 namespace webradio {
