@@ -401,6 +401,10 @@ void drawSplash(M5Canvas& c, uint32_t e, float progress, const char* status) {
   const pets::Pet* out = pets::active();
   const bool hatched = out && out->g.stage != growth::Stage::Egg;
   const int sq = hatched ? pets::homeScaleQ(*out) : 8;
+  if (out && !hatched && e >= 500) {
+    // Not hatched yet: its egg wobbles in its nest.
+    drawEggWobbling(c, out->species, kW / 2, kFeetY, 6, out->g.warmth, now);
+  }
   if (packs::hasActivePet() && hatched) {
     const uint32_t walkStart = 500, walkMs = 1300;
     if (e < walkStart + walkMs) {

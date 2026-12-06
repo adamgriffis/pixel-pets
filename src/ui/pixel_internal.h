@@ -42,6 +42,8 @@ void    drawNameCard(M5Canvas& c, const View& v);
 bool    touchNameCard(const View& v, int x, int y, bool wasPressed, Command& out);
 void    sprout(M5Canvas& c, int x, int y, uint8_t speed);
 const char* stageLabel(uint8_t stage);
+void    drawEggWobbling(M5Canvas& c, const char* species, int x, int feet, int scaleQ,
+                        uint8_t warmth, uint32_t now);
 // The animal album (Screen::Album): a card per species, unlocked when a pet of
 // it grows up.
 void    drawAlbum(M5Canvas& c, const View& v);

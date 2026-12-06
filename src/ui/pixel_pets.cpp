@@ -131,6 +131,13 @@ void tileRect(int i, int& x, int& y) {
 
 }  // namespace
 
+// An egg in its nest with a gentle wobble (boot splash).
+void drawEggWobbling(M5Canvas& c, const char* species, int x, int feet, int scaleQ, uint8_t warmth,
+                     uint32_t now) {
+  const int dx = (now % 1400) < 500 ? (((now / 110) % 2) ? 2 : -2) : 0;
+  drawEggAt(c, species, x + dx, feet, scaleQ, warmth, now, false);
+}
+
 // ── Shared text ───────────────────────────────────────────────────────────
 const char* stageLabel(uint8_t stage) {
   switch ((growth::Stage)stage) {
