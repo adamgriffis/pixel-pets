@@ -114,5 +114,7 @@ em++ "${COMMON[@]}" "${OBJS[@]}" -o "$OUT/pixelpets.js" \
   -sEXPORTED_RUNTIME_METHODS=UTF8ToString,stringToNewUTF8,ccall,FS -sFORCE_FILESYSTEM=1 \
   -sENVIRONMENT=web
 
-cp "$SIM_DIR/web/index.html" "$OUT/index.html"
+# Cache-busting: a fresh query string on the js and wasm for each build.
+BUILD_ID="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)-$(date +%s)"
+sed "s/__BUILD__/$BUILD_ID/g" "$SIM_DIR/web/index.html" > "$OUT/index.html"
 echo "Built $OUT/index.html"

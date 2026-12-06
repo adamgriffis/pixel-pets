@@ -4287,12 +4287,23 @@ static bool g_portraitMode = false;   // display is in portrait for the home
 static void handleTouchPixel(int tx, int ty, bool pressed, bool wasPressed, uint32_t now);
 #endif
 
+#if TARGET_SIM
+// Debug readout for the simulator page: the last press the firmware saw.
+static char g_simTouch[64] = "no press yet";
+static uint32_t g_simPresses = 0;
+extern "C" const char* sim_touch_info() { return g_simTouch; }
+#endif
+
 static void handleTouch(uint32_t now) {
   if (M5.Touch.getCount() == 0) return;
   auto t = M5.Touch.getDetail(0);
   int  tx = t.x, ty = t.y;
   bool wasPressed = t.wasPressed();
   bool pressed    = t.isPressed();
+#if TARGET_SIM
+  if (wasPressed)
+    snprintf(g_simTouch, sizeof g_simTouch, "press %lu at %d,%d", (unsigned long)++g_simPresses, tx, ty);
+#endif
   if (wasPressed) g_pet.lastTouchMs = now;
 #if TARGET_PIXEL_UI
   handleTouchPixel(tx, ty, pressed, wasPressed, now);

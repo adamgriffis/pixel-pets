@@ -49,6 +49,7 @@
   </div></div>
   <div class="row">
     <span id="status">Loading…</span>
+    <span id="tapdbg" class="notes" style="width:100%">Last tap: none</span>
     <button id="skip6h" type="button" title="Moves the pets' clock forward">Skip 6 hours</button>
     <label>Owner <input id="owner" maxlength="15" size="8" placeholder="Name" title="The kid's name the pets use"></label>
     <button id="growup" type="button" title="The pet that's out grows up (unlocks its album card)">Grow up now</button>
@@ -57,7 +58,7 @@
   </div>
   <p class="notes">Click or tap the screen as you would the touchscreen; in the game, hold and drag to move.
     The pets are saved in this browser. Added .pxpk files last until you reload.
-    Hold a finger (or the mouse) on the egg and rub it for under a minute to hatch it. Skip 6 hours moves the pets' clock forward, so you can watch a baby grow up without waiting days.
+    Hold a finger (or the mouse) on the egg and rub it for about 20 seconds to hatch it. Skip 6 hours moves the pets' clock forward, so you can watch a baby grow up without waiting days.
     This is the real CoreS3 firmware compiled to WebAssembly. Wi-Fi features run offline, and there is no sound yet.</p>
 </main>
 <script>
@@ -77,6 +78,7 @@
   });
   window.Module = {
     canvas: document.getElementById('canvas'),
+    locateFile: (path) => path + '?v=__BUILD__',
     print: (t) => console.log(t),
     printErr: (t) => console.warn(t),
     setStatus: (t) => { statusEl.textContent = t ? t.replace(/\(\d+\/\d+\)/, '') : 'Running'; },
@@ -89,9 +91,11 @@
   (() => {
     const cv = document.getElementById('canvas');
     let down = false;
+    const dbg = document.getElementById('tapdbg');
     const send = (e, state) => {
       const r = cv.getBoundingClientRect();
       const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+      if (state === 1) dbg.dataset.page = `${e.type || 'touch'} at ${Math.round(fx * 240)},${Math.round(fy * 320)}`;
       try { Module.ccall('sim_pointer', null, ['number', 'number', 'number'], [fx, fy, state]); } catch (_) {}
     };
     const block = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
@@ -124,8 +128,15 @@
     }
     pack.value = '';
   });
+  // Temporary tap readout (Safari debugging): what the page saw and what
+  // the firmware saw for the last press, both in 240x320 screen pixels.
+  setInterval(() => {
+    const d = document.getElementById('tapdbg');
+    const fw = call('sim_touch', 'string', [], []);
+    d.textContent = `Last tap: page ${d.dataset.page || 'none'} | pet ${fw || '?'} | ${navigator.userAgent.match(/(Version\/[\d.]+ )?(Safari|Chrome|Firefox)\/[\d.]+/)?.[0] || ''}`;
+  }, 400);
   const s = document.createElement('script');
-  s.src = 'pixelpets.js'; s.async = true;
+  s.src = 'pixelpets.js?v=__BUILD__'; s.async = true;
   s.onerror = () => { statusEl.textContent = 'Could not load pixelpets.js'; };
   document.body.appendChild(s);
 }
