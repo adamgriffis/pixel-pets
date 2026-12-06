@@ -82,25 +82,27 @@
     setStatus: (t) => { statusEl.textContent = t ? t.replace(/\(\d+\/\d+\)/, '') : 'Running'; },
     onAbort: (r) => { statusEl.textContent = 'Stopped: ' + r; }
   };
-  // Touchscreens: SDL reads the pointer position from its mouse state, which
-  // a touch doesn't move first, so a tap landed where the previous tap was
-  // (a tap on MENU tickled the pet). Turn each touch into mouse events at the
-  // touch point, and keep SDL's own touch handling out of the way.
+  // Pointer input: the page works out where on the screen a mouse or finger
+  // is and hands that to the firmware (sim_pointer). SDL's own browser input
+  // is kept out of it: on touchscreens it read each tap where the previous
+  // one was, and Safari missed taps near the bottom of the screen.
   (() => {
     const cv = document.getElementById('canvas');
-    const send = (type, t) => cv.dispatchEvent(new MouseEvent(type, {
-      bubbles: true, cancelable: true, view: window, button: 0, buttons: type === 'mouseup' ? 0 : 1,
-      clientX: t.clientX, clientY: t.clientY, screenX: t.screenX, screenY: t.screenY }));
-    const on = (name, fn) => window.addEventListener(name, (e) => {
-      if (e.target !== cv) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      fn(e.changedTouches[0]);
-    }, { capture: true, passive: false });
-    on('touchstart', (t) => { send('mousemove', t); send('mousedown', t); });
-    on('touchmove', (t) => send('mousemove', t));
-    on('touchend', (t) => { send('mousemove', t); send('mouseup', t); });
-    on('touchcancel', (t) => send('mouseup', t));
+    let down = false;
+    const send = (e, state) => {
+      const r = cv.getBoundingClientRect();
+      const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+      try { Module.ccall('sim_pointer', null, ['number', 'number', 'number'], [fx, fy, state]); } catch (_) {}
+    };
+    const block = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+    const on = (name, fn, target = window) => target.addEventListener(name, fn, { capture: true, passive: false });
+    on('mousedown', (e) => { if (e.target !== cv || e.button !== 0) return; block(e); cv.focus(); down = true; send(e, 0); send(e, 1); });
+    on('mousemove', (e) => { if (e.target !== cv && !down) return; block(e); send(e, 0); });
+    on('mouseup', (e) => { if (!down) { if (e.target === cv) block(e); return; } block(e); down = false; send(e, 0); send(e, 2); });
+    on('touchstart', (e) => { if (e.target !== cv) return; block(e); down = true; const t = e.changedTouches[0]; send(t, 0); send(t, 1); });
+    on('touchmove', (e) => { if (!down) return; block(e); send(e.changedTouches[0], 0); });
+    on('touchend', (e) => { if (!down) return; block(e); down = false; const t = e.changedTouches[0]; send(t, 0); send(t, 2); });
+    on('touchcancel', (e) => { if (!down) return; block(e); down = false; send(e.changedTouches[0], 2); });
   })();
   const pack = document.getElementById('pack');
   const call = (fn, ret, types, args) => { try { return Module.ccall(fn, ret, types, args); } catch (e) { return null; } };
