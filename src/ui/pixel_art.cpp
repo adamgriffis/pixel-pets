@@ -3,6 +3,7 @@
 
 #include <Preferences.h>
 #include <dirent.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -354,6 +355,109 @@ void drawItem(M5Canvas& c, Item it, int cx, int cy, int scale) {
       const char ch = rows[y][x];
       if (ch == '.' || !ch) continue;
       c.fillRect(x0 + x * scale, y0 + y * scale, scale, scale, pc(ch));
+    }
+  }
+}
+
+// ── Camera face filter ──────────────────────────────────────────────────────
+namespace {
+
+struct FilterColors { uint16_t main, inner, nose, line; };
+
+// One place maps species to filter colours, so pet skins can retint later.
+FilterColors filterColors(const char* id) {
+  auto C = [](uint8_t r, uint8_t g, uint8_t b) { return lgfx::color565(r, g, b); };
+  const uint16_t ink = C(0x1A, 0x1C, 0x2C);
+  if (!id) id = "";
+  if (strstr(id, "arctic"))  return {C(0xF4, 0xF6, 0xFA), C(0xF2, 0xB8, 0xC6), ink, ink};
+  if (strstr(id, "red_wolf"))return {C(0xC0, 0x66, 0x3A), C(0xF2, 0xB8, 0xA0), ink, ink};
+  if (strstr(id, "wolf"))    return {C(0x8A, 0x8E, 0x9A), C(0xF2, 0xB8, 0xC6), ink, ink};
+  if (strstr(id, "prairie")) return {C(0xC8, 0x96, 0x5A), C(0xF0, 0xC0, 0xA0), C(0x6A, 0x3C, 0x2A), ink};
+  if (strstr(id, "duck"))    return {C(0x88, 0x96, 0xB4), C(0x5A, 0x66, 0x80), ink, ink};
+  if (strstr(id, "leafcut")) return {C(0xA8, 0x44, 0x22), C(0xE0, 0x80, 0x50), ink, ink};
+  if (strstr(id, "ant"))     return {C(0x2A, 0x2A, 0x34), C(0x60, 0x60, 0x70), ink, ink};
+  if (strstr(id, "dragon"))  return {C(0xD8, 0xA2, 0x58), C(0xF0, 0xD0, 0x90), ink, ink};
+  return {C(0x8A, 0x8E, 0x9A), C(0xF2, 0xB8, 0xC6), ink, ink};
+}
+
+void outlinedTri(M5Canvas& c, int x0, int y0, int x1, int y1, int x2, int y2, uint16_t fill, uint16_t line) {
+  c.fillTriangle(x0, y0, x1, y1, x2, y2, fill);
+  c.drawTriangle(x0, y0, x1, y1, x2, y2, line);
+}
+
+void thickLine(M5Canvas& c, int x0, int y0, int x1, int y1, int t, uint16_t col) {
+  for (int d = -t / 2; d <= t / 2; ++d) {
+    c.drawLine(x0 + d, y0, x1 + d, y1, col);
+    c.drawLine(x0, y0 + d, x1, y1 + d, col);
+  }
+}
+
+}  // namespace
+
+void drawFaceFilter(M5Canvas& c, const char* id, int cx, int cy, int faceW, uint32_t now) {
+  if (faceW < 20) return;
+  if (!id) id = "";
+  const FilterColors k = filterColors(id);
+  const int u = faceW / 10 > 2 ? faceW / 10 : 2;
+  const int hw = faceW / 2;
+  const int top = cy - faceW * 55 / 100;
+  const int wig = (now / 420) % 2 ? u / 2 : 0;   // ears and antennae twitch
+
+  if (strstr(id, "wolf")) {
+    for (int s = -1; s <= 1; s += 2) {
+      const int bx0 = cx + s * hw * 95 / 100, bx1 = cx + s * hw * 22 / 100;
+      const int ax = cx + s * hw * 80 / 100 + s * wig, ay = top - 4 * u;
+      outlinedTri(c, bx0, top + u, bx1, top - u / 2, ax, ay, k.main, k.line);
+      outlinedTri(c, bx0 - s * u, top, bx1 + s * u, top - u / 2, ax, ay + 2 * u, k.inner, k.inner);
+    }
+    c.fillRoundRect(cx - 3 * u / 2, cy - u / 2, 3 * u, 2 * u, u, k.nose);
+    c.fillRect(cx - u / 2, cy - u / 4, u / 2 + 1, u / 2 + 1, lgfx::color565(0xFF, 0xFF, 0xFF));
+    for (int s = -1; s <= 1; s += 2)
+      for (int w = 0; w < 3; ++w)
+        c.drawLine(cx + s * 2 * u, cy + u + w * u / 2, cx + s * 5 * u, cy + w * u, k.line);
+  } else if (strstr(id, "prairie")) {
+    for (int s = -1; s <= 1; s += 2) {
+      const int ex = cx + s * hw * 85 / 100, ey = top + 2 * u - wig;
+      c.fillCircle(ex, ey, 3 * u / 2, k.main);
+      c.drawCircle(ex, ey, 3 * u / 2, k.line);
+      c.fillCircle(ex, ey, 3 * u / 4, k.inner);
+    }
+    c.fillRoundRect(cx - u, cy, 2 * u, 3 * u / 2, u / 2, k.nose);
+    c.fillRect(cx - u, cy + 5 * u / 2, u, 2 * u, lgfx::color565(0xFF, 0xFF, 0xF4));
+    c.fillRect(cx + 1, cy + 5 * u / 2, u, 2 * u, lgfx::color565(0xFF, 0xFF, 0xF4));
+    c.drawRect(cx - u, cy + 5 * u / 2, 2 * u + 1, 2 * u, k.line);
+    c.drawFastVLine(cx, cy + 5 * u / 2, 2 * u, k.line);
+  } else if (strstr(id, "duck")) {
+    const int by = cy + u;
+    c.fillRoundRect(cx - 3 * u, by, 6 * u, 2 * u, u, k.main);
+    c.fillRoundRect(cx - 5 * u / 2, by + 2 * u - u / 2, 5 * u, 3 * u / 2, u, k.inner);
+    c.drawRoundRect(cx - 3 * u, by, 6 * u, 2 * u, u, k.line);
+    c.fillRect(cx - u, by + u / 2, u / 2 + 1, u / 2 + 1, k.line);
+    c.fillRect(cx + u / 2, by + u / 2, u / 2 + 1, u / 2 + 1, k.line);
+  } else if (strstr(id, "ant")) {
+    for (int s = -1; s <= 1; s += 2) {
+      const int x0 = cx + s * hw * 30 / 100, y0 = top + u;
+      const int x1 = cx + s * hw * 45 / 100, y1 = top - 3 * u;
+      const int x2 = cx + s * (hw + 2 * u) + s * wig, y2 = top - 5 * u;
+      thickLine(c, x0, y0, x1, y1, u / 2 + 1, k.main);
+      thickLine(c, x1, y1, x2, y2, u / 2 + 1, k.main);
+      c.fillCircle(x2, y2, u, k.inner);
+      c.drawCircle(x2, y2, u, k.line);
+    }
+  } else if (strstr(id, "dragon")) {
+    // Spiky beard around the chin, puffing in and out.
+    const int r = hw + u + wig;
+    for (int a = 25; a <= 155; a += 13) {
+      const float t = a * 3.14159f / 180.0f;
+      const float ca = cosf(t), sa = sinf(t);
+      const int bx = cx + (int)(ca * (r - u)), by = cy + (int)(sa * (r - u)) + u;
+      const int tx = cx + (int)(ca * (r + 2 * u)), ty = cy + (int)(sa * (r + 2 * u)) + u;
+      const int px = (int)(-sa * u), py = (int)(ca * u);
+      outlinedTri(c, bx - px, by - py, bx + px, by + py, tx, ty, k.main, k.line);
+    }
+    for (int i = -2; i <= 2; ++i) {
+      const int bx = cx + i * 2 * u, by = top + u;
+      outlinedTri(c, bx - u, by, bx + u, by, bx, by - 2 * u, k.inner, k.line);
     }
   }
 }

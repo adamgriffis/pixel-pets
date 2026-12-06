@@ -214,20 +214,45 @@ void drawGiftArrival(M5Canvas& c, const View& v, int petX, int feet) {
 }
 
 // ── Camera ────────────────────────────────────────────────────────────────
-namespace { uint32_t g_flashMs = 0; }
+namespace {
+uint32_t g_flashMs = 0;
+bool     g_filterOn = true;
+
+// Simulator stand-in for a kid in front of the camera, so the filter shows.
+void drawDemoFace(M5Canvas& c, int cx, int cy, int w, uint32_t now) {
+  const uint16_t skin = lgfx::color565(0xF0, 0xC4, 0x9C), ink = kInk;
+  const uint16_t hair = lgfx::color565(0x6A, 0x44, 0x2C);
+  c.fillEllipse(cx, cy - w * 22 / 100, w * 56 / 100, w * 44 / 100, hair);
+  c.fillEllipse(cx, cy + w / 20, w * 46 / 100, w * 54 / 100, skin);
+  c.drawEllipse(cx, cy + w / 20, w * 46 / 100, w * 54 / 100, ink);
+  c.fillEllipse(cx - w / 6, cy - w * 38 / 100, w * 26 / 100, w / 8, hair);
+  c.fillEllipse(cx + w / 6, cy - w * 40 / 100, w * 24 / 100, w / 9, hair);
+  const bool blink = (now / 150) % 23 == 0;
+  for (int s = -1; s <= 1; s += 2) {
+    if (blink) c.drawFastHLine(cx + s * w / 5 - 4, cy - w / 10, 9, ink);
+    else c.fillCircle(cx + s * w / 5, cy - w / 10, w / 18 + 1, ink);
+    c.fillCircle(cx + s * w * 30 / 100, cy + w / 8, w / 14, lgfx::color565(0xF4, 0x9C, 0x9C));
+  }
+  c.drawArc(cx, cy + w / 6, w / 5, w / 5 - 2, 20, 160, ink);
+}
+}  // namespace
 
 void drawCamera(M5Canvas& c, const View& v) {
   const uint32_t now = v.now;
   if (v.hasCamera && v.drawPreview) {
     v.drawPreview(c);
   } else {
-    // Simulator: a stand-in "viewfinder" over the scene.
+    // Simulator: a pretend kid in front of the scene.
     pixel_art::drawScene(c, sceneFor(v), pixel_art::Tint::Day);
-    c.fillRect(20, 120, kW - 40, 36, kWhite);
-    c.drawRect(20, 120, kW - 40, 36, kInk);
-    label(c, "NO CAMERA IN THE", kW / 2, 131, middle_center, true);
-    label(c, "SIMULATOR", kW / 2, 145, middle_center, true);
+    const int fx = kW / 2 + (int)(sinf(now / 900.0f) * 14), fy = 150 + (int)(sinf(now / 600.0f) * 5);
+    drawDemoFace(c, fx, fy, 96, now);
+    if (g_filterOn) pixel_art::drawFaceFilter(c, v.petId, fx, fy, 96, now);
+    c.fillRect(64, 36, kW - 128, 16, kWhite);
+    c.drawRect(64, 36, kW - 128, 16, kInk);
+    label(c, "PRETEND FACE (SIM)", kW / 2, 44, middle_center, true);
   }
+  if (v.hasCamera && g_filterOn && v.faceFound)
+    pixel_art::drawFaceFilter(c, v.petId, v.faceX, v.faceY, v.faceW, now);
   // Viewfinder corners.
   for (int k = 0; k < 4; ++k) {
     const int x = k % 2 ? kW - 14 : 10, y = k / 2 ? 228 : 34, dx = k % 2 ? -1 : 1, dy = k / 2 ? -1 : 1;
@@ -250,9 +275,10 @@ void drawCamera(M5Canvas& c, const View& v) {
   c.fillCircle(kW / 2, 291, 17, shutterLit ? kBarLine : kHeart);
   c.drawCircle(kW / 2, 291, 17, kInk);
   button(c, 10, 276, 62, 30, "PHOTOS", false, true);
+  button(c, kW - 72, 276, 62, 30, g_filterOn ? "EARS ON" : "EARS OFF", g_filterOn, true);
   char n[8];
   snprintf(n, sizeof n, "%u/5", (unsigned)v.photoCount);
-  label(c, n, kW - 14, 291, middle_right, true);
+  label(c, n, kW - 8, 42, middle_right, true);
 
   if ((int32_t)(g_flashMs + 180 - now) > 0) c.fillRect(0, 0, kW, 262, kWhite);
   if (v.cameraSaving && now - g_flashMs > 180) {
@@ -269,7 +295,8 @@ Command touchCamera(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
   if (headerBackHit(x, y)) { goTo(Screen::Home, v.now); return {Cmd::CameraClose, 0}; }
   if (inside(x, y, 10, 276, 62, 30)) { galleryReset(); goTo(Screen::Gallery, v.now); return {Cmd::CameraClose, 0}; }
   const int dx = x - kW / 2, dy = y - 291;
-  if (dx * dx + dy * dy <= 28 * 28) { g_flashMs = v.now; return {Cmd::CameraShutter, 0}; }
+  if (dx * dx + dy * dy <= 28 * 28) { g_flashMs = v.now; return {Cmd::CameraShutter, g_filterOn ? 1 : 0}; }
+  if (inside(x, y, kW - 72, 276, 62, 30)) { g_filterOn = !g_filterOn; return {}; }
   return {};
 }
 

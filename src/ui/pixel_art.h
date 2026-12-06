@@ -36,4 +36,8 @@ enum class Item : uint8_t {
 // when present, else from small built-in sketches. Sparkle and Stink animate.
 void drawItem(M5Canvas& c, Item it, int cx, int cy, int scale = 2);
 
+// Camera face filter: the species' ears, nose, beak, antennae or beard on a
+// face centred at (cx, cy) that is faceW pixels wide.
+void drawFaceFilter(M5Canvas& c, const char* speciesId, int cx, int cy, int faceW, uint32_t now);
+
 }  // namespace pixel_art

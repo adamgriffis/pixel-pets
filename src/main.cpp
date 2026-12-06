@@ -32,6 +32,9 @@
 #include "animals.h"
 #include "steps.h"
 #include <Preferences.h>
+#if TARGET_HAS_CAMERA
+#include <esp_heap_caps.h>
+#endif
 #if TARGET_PIXEL_UI
 #include "ui/pixel_app.h"
 #endif
@@ -4406,15 +4409,73 @@ static void setPortrait(bool on) {
 
 #if TARGET_HAS_CAMERA
 // The sensor delivers landscape 320x240; the portrait UI shows it turned 90°.
+// Sensor (sx, sy) lands at canvas (120 - (sy - 120), 160 + (sx - 160)).
+struct FaceTrack { bool found = false; float x = 120, y = 160, w = 80; };
+static FaceTrack g_face;
+
+// Finds the biggest warm skin-coloured area in the frame (same colour test
+// as face_detect) and follows it smoothly, in canvas coordinates.
+static void trackFace(const uint16_t* px, int w, int h) {
+  uint32_t n = 0;
+  float sx = 0, sy = 0, sxx = 0, syy = 0;
+  for (int y = 0; y < h; y += 4) {
+    for (int x = 0; x < w; x += 4) {
+      const uint16_t p = px[y * w + x];
+      const int r = ((p >> 11) & 0x1F) << 3, g = ((p >> 5) & 0x3F) << 2, b = (p & 0x1F) << 3;
+      if (r > g && g >= b && r > 60 && (r - b) > 15 && (r - g) >= 10 && (r < 245 || g > 30 || b > 30)) {
+        ++n; sx += x; sy += y; sxx += (float)x * x; syy += (float)y * y;
+      }
+    }
+  }
+  const uint32_t samples = (uint32_t)((w + 3) / 4) * ((h + 3) / 4);
+  if (n < samples / 40) { g_face.found = false; return; }
+  const float mx = sx / n, my = sy / n;
+  const float sdy = sqrtf(fmaxf(syy / n - my * my, 1.0f));
+  const float cx = 120.0f - (my - 120.0f), cy = 160.0f + (mx - 160.0f);
+  const float fw = fminf(fmaxf(sdy * 3.2f, 50.0f), 200.0f);
+  const float a = g_face.found ? 0.35f : 1.0f;
+  g_face.x += (cx - g_face.x) * a;
+  g_face.y += (cy - g_face.y) * a;
+  g_face.w += (fw - g_face.w) * a;
+  g_face.found = true;
+}
+
 static void pixelDrawPreview(M5Canvas& c) {
   face_detect::FrameView fv{};
   if (face_detect::acquireFrame(&fv) && fv.data && fv.width == 320 && fv.height == 240) {
     c.pushImageRotateZoom(120.0f, 160.0f, 160.0f, 120.0f, 90.0f, 1.0f, 1.0f,
                           320, 240, (const uint16_t*)fv.data);
+    trackFace((const uint16_t*)fv.data, fv.width, fv.height);
     face_detect::releaseFrame(fv);
   } else {
     c.fillSprite(c.color565(8, 8, 12));
+    g_face.found = false;
   }
+}
+
+// Photos are stored landscape, like the sensor frame, so the gallery and
+// older photos stay the same. With the filter on, the frame is composed in
+// portrait, the filter drawn on, and turned back before encoding.
+static bool capturePhoto(bool withFilter, uint32_t now, uint8_t** jpg, size_t* len) {
+  if (!withFilter || !g_face.found) return face_detect::captureJpeg(jpg, len);
+  M5Canvas portrait(&M5.Display), land(&M5.Display);
+  portrait.setPsram(true); land.setPsram(true);
+  portrait.setColorDepth(16); land.setColorDepth(16);
+  if (!portrait.createSprite(240, 320) || !land.createSprite(320, 240))
+    return face_detect::captureJpeg(jpg, len);
+  pixelDrawPreview(portrait);
+  pixel_art::drawFaceFilter(portrait, packs::activeId(), (int)g_face.x, (int)g_face.y,
+                            (int)g_face.w, now);
+  portrait.pushRotateZoom(&land, 160.0f, 120.0f, -90.0f, 1.0f, 1.0f);
+  uint16_t* buf = (uint16_t*)heap_caps_malloc(320 * 240 * 2, MALLOC_CAP_SPIRAM);
+  bool ok = false;
+  if (buf) {
+    for (int y = 0; y < 240; ++y)
+      for (int x = 0; x < 320; ++x) buf[y * 320 + x] = land.readPixel(x, y);
+    ok = face_detect::encodeJpeg(buf, 320, 240, jpg, len);
+    free(buf);
+  }
+  return ok;
 }
 
 // Decoding a JPEG costs tens of ms, so each photo is decoded once and kept
@@ -4570,6 +4631,10 @@ static pixel_app::View pixelView(uint32_t now) {
   v.photoCount    = photo_store::count();
   v.drawPreview   = pixelDrawPreview;
   v.drawPhoto     = pixelDrawPhoto;
+  v.faceFound     = g_face.found;
+  v.faceX         = (int16_t)g_face.x;
+  v.faceY         = (int16_t)g_face.y;
+  v.faceW         = (int16_t)g_face.w;
 #endif
   v.stepsToday    = steps::today();
   v.stepsPerTreat = kStepsPerTreat;
@@ -4804,7 +4869,7 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
       if (g_pet.cameraSaveOverlay && (int32_t)(g_pet.cameraSaveOverlayUntilMs - now) > 0) break;
       uint8_t* jpg = nullptr;
       size_t len = 0;
-      bool ok = face_detect::captureJpeg(&jpg, &len);
+      bool ok = capturePhoto(c.arg == 1, now, &jpg, &len);
       if (ok && jpg && len > 0) ok = photo_store::save(jpg, len);
       free(jpg);
       pixelPhotoCacheClear();

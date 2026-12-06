@@ -55,6 +55,9 @@ struct View {
   // and photo `i` centred at (cx, cy), scaled by `zoom` (1 = full screen).
   void (*drawPreview)(M5Canvas& c);
   void (*drawPhoto)(M5Canvas& c, uint8_t i, int cx, int cy, float zoom);
+  // Face filter: the face found in the live preview, in canvas pixels.
+  bool           faceFound;
+  int16_t        faceX, faceY, faceW;
   // Daily walks.
   uint32_t       stepsToday;
   uint16_t       stepsPerTreat;
@@ -73,7 +76,8 @@ enum class Cmd : uint8_t {
   TimerStop, TimerDismiss,
   FriendsStart, FriendsMeet, FriendsLeave,
   FriendsSend,                   // arg: FriendsItemKind
-  CameraOpen, CameraShutter, CameraClose,
+  CameraOpen, CameraClose,
+  CameraShutter,                 // arg: 1 = with the face filter
   PhotoView, PhotoDelete,        // arg: photo index
   ShowFact,                      // a fun fact about the pet's species
 };
