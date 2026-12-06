@@ -40,6 +40,7 @@ extend-ignore-words-re = [
 # because typos consults the dictionary BEFORE the ignore lists.
 # Mapping a word to itself marks it as known-correct.
 [default.extend-words]
+ND = "ND"   # North Dakota, in a Wikimedia photo file name
 PN = "PN"     # part of "PNGs" / "PNG" tokenisation
 bck = "bck"   # I2S bit-clock pin name (pin_bck in webradio.cpp)
 

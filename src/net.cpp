@@ -17,6 +17,17 @@
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <esp_sntp.h>
+#include <esp_idf_version.h>
+
+// ESP-IDF 5 renamed sntp_stop and changed the ESP-NOW callback signatures
+// (recv in 5.0, send in 5.5).
+static inline void sntpStop() {
+#if ESP_IDF_VERSION_MAJOR >= 5
+  esp_sntp_stop();
+#else
+  sntp_stop();
+#endif
+}
 
 #include "target_caps.h"
 #include "ota.h"
@@ -607,7 +618,7 @@ bool wifiSyncTime(uint32_t ntpTimeoutMs) {
   //   3. time.cloudflare.com — DNS anycast, often faster than pool.
   char gwStr[16];
   snprintf(gwStr, sizeof(gwStr), "%s", gw.toString().c_str());
-  sntp_stop();
+  sntpStop();
   configTzTime(kPosixTzBerlin, gwStr, "pool.ntp.org",
                "time.cloudflare.com");
   setenv("TZ", kPosixTzBerlin, 1);
@@ -966,7 +977,7 @@ void wifiSetupTick() {
         // Reset SNTP state then wait for a *fresh* sync — same fix as
         // wifiSyncTimeKeepConnected, otherwise the BM8563-preloaded
         // system clock fakes us into thinking sync already happened.
-        sntp_stop();
+        sntpStop();
         configTzTime(kPosixTzBerlin, "pool.ntp.org", "time.nist.gov");
         setenv("TZ", kPosixTzBerlin, 1);
         tzset();
@@ -1018,7 +1029,7 @@ static void friendsLoadMyId() {
 // and bail. Main loop drains the queue in friendsTick().
 static volatile uint32_t g_rxCbCount = 0;
 static void onEspNowRecv(const uint8_t* mac, const uint8_t* data, int len) {
-  if (len <= 0 || len > (int)sizeof(g_rxQueue[0].data)) return;
+  if (!mac || !data || len <= 0 || len > (int)sizeof(g_rxQueue[0].data)) return;
   uint8_t next = (uint8_t)((g_rxHead + 1) % kRxQueueSize);
   if (next == g_rxTail) return;     // queue full — drop oldest sender's loss
   EspNowRxItem& item = g_rxQueue[g_rxHead];
@@ -1167,8 +1178,20 @@ void friendsBegin(uint8_t myAnimal, uint8_t myLanguage) {
     friendsTransition(FriendsState::NoFriend);
     return;
   }
+#if ESP_IDF_VERSION_MAJOR >= 5
+  esp_err_t recvCbRes = esp_now_register_recv_cb(
+      [](const esp_now_recv_info_t* info, const uint8_t* data, int len) {
+        onEspNowRecv(info ? info->src_addr : nullptr, data, len);
+      });
+#else
   esp_err_t recvCbRes = esp_now_register_recv_cb(onEspNowRecv);
+#endif
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
+  esp_err_t sendCbRes = esp_now_register_send_cb(
+      [](const wifi_tx_info_t*, esp_now_send_status_t status) { onEspNowSend(nullptr, status); });
+#else
   esp_err_t sendCbRes = esp_now_register_send_cb(onEspNowSend);
+#endif
   Serial.printf("[friends] register_recv_cb=%d register_send_cb=%d\n",
                 (int)recvCbRes, (int)sendCbRes);
 
@@ -1695,8 +1718,10 @@ static String parentRenderHtml() {
 #if TARGET_PIXEL_UI
   h += pets_web::parentPageSection();
 #endif
+#if TARGET_HAS_WIFI
   h += packs_web::parentPageSection(de);
   h += ota::parentPageSection(de);
+#endif
   h += F("</body></html>");
   return h;
 }
@@ -1731,8 +1756,10 @@ static void parentStart() {
 
   g_parentWeb.on("/",     HTTP_GET,  parentHandleRoot);
   g_parentWeb.on("/save", HTTP_POST, parentHandleSave);
+#if TARGET_HAS_WIFI
   ota::registerRoutes(g_parentWeb);
   packs_web::registerRoutes(g_parentWeb);
+#endif
 #if TARGET_PIXEL_UI
   pets_web::registerRoutes(g_parentWeb);
 #endif
@@ -1820,7 +1847,9 @@ void parentServerTick() {
         return;
       }
       g_parentWeb.handleClient();
+#if TARGET_HAS_WIFI
       ota::tick();
+#endif
       // Auto-shutdown after 30 min without any HTTP request — WiFi
       // continuously on is the single biggest battery drain.
       if (millis() - g_parentLastReqMs > kParentIdleOffMs) {
