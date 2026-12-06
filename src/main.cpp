@@ -603,6 +603,11 @@ struct Pet {
 
   // Expiry animation — pet hops, plays Goo-Goo a few times, vibrates once.
   bool     timerExpiring    = false;
+  // Find my pet: rung from the parent page, loud until someone taps.
+  bool     findRinging      = false;
+  uint32_t findStartMs      = 0;
+  uint32_t findCycle        = 0;       // 1-based chirp count, 0 = none yet
+  bool     findSecondNote   = false;
   uint32_t timerExpiredAtMs = 0;
   uint8_t  timerExpiredPlays = 0;
   uint32_t lastTimerExpiredSoundMs = 0;
@@ -786,7 +791,7 @@ static bool inAnyModalScreen() {
          g_pet.sportDoneMode ||
          g_pet.cameraMode || g_pet.galleryMode ||
          g_pet.friendsMode || g_pet.travelTransitionMode ||
-         g_pet.shutdownAnnouncedAtMs != 0 || g_pet.timerExpiring;
+         g_pet.shutdownAnnouncedAtMs != 0 || g_pet.timerExpiring || g_pet.findRinging;
 }
 
 static void applyDisplayPower(uint32_t now) {
@@ -2858,6 +2863,14 @@ static void stopTimer() {
   g_pet.timerExpiring   = false;
 }
 
+static void stopFindRing() {
+  if (!g_pet.findRinging) return;
+  g_pet.findRinging = false;
+  M5.Speaker.stop();
+  M5.Speaker.setVolume(g_volume);
+  M5.Power.setVibration(0);
+}
+
 static void dismissTimerExpiry() {
   g_pet.timerExpiring   = false;
   g_pet.timerExpiredAtMs = 0;
@@ -4706,6 +4719,7 @@ static pixel_app::View pixelView(uint32_t now) {
   v.timerLeftMs  = g_pet.timerActive && (int32_t)(g_pet.timerEndMs - now) > 0
                        ? g_pet.timerEndMs - now : 0;
   v.timerAlarm   = g_pet.timerExpiring;
+  v.findRinging  = g_pet.findRinging;
   // Friends.
   v.friendsOpen = g_pet.friendsMode;
   if (g_pet.friendsMode) {
@@ -5018,6 +5032,11 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
       break;
     case Cmd::TimerStop:
       stopTimer();
+      break;
+    case Cmd::FindStop:
+      stopFindRing();
+      pixel_app::say("YOU FOUND ME!", now);
+      pixel_app::animate(Anim::Greet, now);
       break;
     case Cmd::TimerDismiss:
       dismissTimerExpiry();
@@ -7282,6 +7301,34 @@ void loop() {
   // Parent web server — runs only while toggled on. Stats are pushed
   // every second so the auto-refreshing HTML stays fresh.
   parentServerTick();
+  // Stay-on Wi-Fi starts once the boot sync has handed the radio back.
+  static bool s_parentBootDone = false;
+  if (!s_parentBootDone && g_syncStage == SyncStage::Done && !g_syncTaskActive) {
+    s_parentBootDone = true;
+    parentServerBootStart();
+  }
+  if (parentServerTakeFindRequest()) {
+    g_pet.findRinging     = true;
+    g_pet.findStartMs     = now;
+    g_pet.findCycle       = 0;
+    g_motion.lastInteractionMs = now;   // screen on
+    M5.Speaker.setVolume(255);
+  }
+  if (g_pet.findRinging) {
+    // Two-note chirp every 0.8 s; high notes carry through cushions and bags.
+    const uint32_t t = now - g_pet.findStartMs, cycle = t / 800 + 1;
+    if (cycle != g_pet.findCycle) {
+      g_pet.findCycle      = cycle;
+      g_pet.findSecondNote = false;
+      M5.Speaker.tone(2800, 120);
+      vibratePulse(now, 300);
+    } else if (!g_pet.findSecondNote && t % 800 >= 160) {
+      g_pet.findSecondNote = true;
+      M5.Speaker.tone(3600, 140);
+    }
+    g_motion.lastInteractionMs = now;
+    if (now - g_pet.findStartMs > 5UL * 60UL * 1000UL) stopFindRing();   // save the battery
+  }
   static uint32_t s_lastStatsPushMs = 0;
   static uint32_t s_lastTotalBumpMs = 0;
   if (now - s_lastStatsPushMs >= 1000) {

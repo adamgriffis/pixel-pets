@@ -148,6 +148,7 @@ Pixel Pets is a DIY maker project, but it is designed with families in mind.
 - No tracking or subscription model is built into the firmware.
 - The code is open source and can be inspected, changed and flashed yourself.
 - A configurable parental session limit is included.
+- **Find my pet**: the parent page's *Ring the pet* button makes the device chirp loudly, buzz and flash until someone taps it (5 minutes at most, even if the pet is asleep). It only works while the device is switched on, has battery and is on your home Wi-Fi. *Stay on home Wi-Fi* keeps the parent page running from boot so Ring works without setting anything up first; it costs battery. A device that is off, flat, or locked out after the play limit can't ring, so a Bluetooth tracker tag in the case is the backup.
 - The project works best as a shared maker activity: assemble, flash, test, name the pet and invent new interactions together.
 
 Pixel Pets is not a certified commercial toy. Adult setup and supervision are recommended.
