@@ -31,10 +31,6 @@
     "bearded_dragon": {
       "name": "Bearded dragon",
       "sheet": "bearded_dragon.png"
-    },
-    "sunset_dragon": {
-      "name": "Sunset dragon",
-      "sheet": "sunset_dragon.png"
     }
   }
 }
