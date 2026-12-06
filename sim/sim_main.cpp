@@ -121,9 +121,6 @@ SIM_EXPORT void sim_set_owner(const char* n) { owner::setName(n); }
 extern "C" int SDL_SendMouseMotion(SDL_Window*, Uint32, int relative, int x, int y);
 extern "C" int SDL_SendMouseButton(SDL_Window*, Uint32, Uint8 state, Uint8 button);
 
-extern "C" const char* sim_touch_info();
-SIM_EXPORT const char* sim_touch() { return sim_touch_info(); }
-
 SIM_EXPORT void sim_pointer(double fx, double fy, int state) {
   SDL_Window* win = SDL_GetWindowFromID(1);
   if (!win) win = SDL_GetMouseFocus();
