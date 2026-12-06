@@ -190,7 +190,11 @@ bool load(const char* id) {
     ok = fread(pal, 1, 2u * h.paletteLen, f) == 2u * h.paletteLen;
     for (uint16_t i = 0; ok && i < h.paletteLen; ++i)
       g_pet.palette[i + 1] = (uint16_t)(pal[2 * i] | (pal[2 * i + 1] << 8));
+    // readHeader caps cell (96) and frames (8 per state); this keeps the
+    // allocation bounded even if those limits change.
+    constexpr size_t kMaxPixelBytes = (size_t)kPackStateCount * 8 * 96 * 96;
     size_t bytes = (size_t)h.totalFrames * h.cell * h.cell;
+    if (bytes > kMaxPixelBytes) { setError("pack too large"); ok = false; }
     g_pet.pixels = ok ? (uint8_t*)malloc(bytes) : nullptr;
     ok = g_pet.pixels && fread(g_pet.pixels, 1, bytes, f) == bytes;
     if (!ok) setError("could not read frames");
@@ -219,8 +223,8 @@ bool load(const char* id) {
     g_pet.firstFrame[s] = first;
     first += h.frames[s];
   }
-  strcpy(g_pet.id, h.id);
-  strcpy(g_pet.name, h.name);
+  snprintf(g_pet.id, sizeof g_pet.id, "%s", h.id);
+  snprintf(g_pet.name, sizeof g_pet.name, "%s", h.name);
   g_pet.ok = true;
   Serial.printf("[packs] loaded %s (%u frames)\n", h.id, (unsigned)h.totalFrames);
   return true;
@@ -243,8 +247,8 @@ void scan() {
     if (!f) continue;
     Header h;
     if (readHeader(f, fileSizeOf(path.c_str()), h)) {
-      strcpy(g_list[g_count].id, h.id);
-      strcpy(g_list[g_count].name, h.name);
+      snprintf(g_list[g_count].id, sizeof g_list[g_count].id, "%s", h.id);
+      snprintf(g_list[g_count].name, sizeof g_list[g_count].name, "%s", h.name);
       ++g_count;
     }
     fclose(f);
