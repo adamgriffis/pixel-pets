@@ -42,7 +42,7 @@ of the pet's middle columns (`packs::headTop`). Toys are item icons.
 ## Parent page (`/pets`)
 
 - **Steps this week**: the last 7 days, gold where the goal was met, and the
-  streak. History is 30 days in NVS `pixel`/`shs` (`src/steps.*`). Days the
+  streak. History is 30 days in NVS `pixel`/`shist` (`src/steps.*`). Days the
   device was off count as 0 steps.
 - **Note for your child**: the home screen shows "NEW NOTE!" until it is
   tapped. NVS `notes`/`n`.

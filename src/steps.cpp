@@ -11,7 +11,7 @@ namespace {
 uint32_t g_today = 0, g_saved = 0;
 uint32_t g_goal = step_goal::kDefault;
 
-// History blob, NVS "pixel"/"shs". Bump kHistVersion when the layout changes;
+// History blob, NVS "pixel"/"shist". Bump kHistVersion when the layout changes;
 // an unknown version starts a fresh history.
 constexpr uint8_t kHistVersion = 1;
 struct History {
@@ -30,7 +30,7 @@ void clearHistory() {
 
 void saveHistory() {
   Preferences p;
-  if (p.begin("pixel", false)) { p.putBytes("shs", &g_hist, sizeof g_hist); p.end(); }
+  if (p.begin("pixel", false)) { p.putBytes("shist", &g_hist, sizeof g_hist); p.end(); }
 }
 
 uint16_t pastRun() { return games::pastRun(g_hist.metMask); }
@@ -59,7 +59,7 @@ void begin() {
     g_goal  = step_goal::clamp(p.getUInt("sgl", step_goal::kDefault));
     clearHistory();
     History h;
-    if (p.getBytesLength("shs") == sizeof h && p.getBytes("shs", &h, sizeof h) == sizeof h &&
+    if (p.getBytesLength("shist") == sizeof h && p.getBytes("shist", &h, sizeof h) == sizeof h &&
         h.version == kHistVersion)
       g_hist = h;
     p.end();
