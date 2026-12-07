@@ -64,6 +64,32 @@ int main(int, char**) {
   }
 }
 
+// The device is "off" (bedtime, or the lockout screen timed out). A real
+// CoreS3 cuts power here. The sim stops the firmware loop instead, so no
+// meter changes while it sits on this screen. A tap turns it back on: the
+// page reloads, which is a fresh boot.
+void sim_power_off() {
+  printf("[sim] power off: waiting for a tap to turn on\n");
+  M5.Display.wakeup();
+  M5.Display.setBrightness(128);
+  M5.Display.fillScreen(TFT_BLACK);
+  M5.Display.setTextDatum(middle_center);
+  M5.Display.setTextSize(2);
+  M5.Display.setTextColor(TFT_DARKGREY);
+  M5.Display.drawString("Off", M5.Display.width() / 2, M5.Display.height() / 2 - 14);
+  M5.Display.setTextSize(1);
+  M5.Display.drawString("Tap to turn on", M5.Display.width() / 2, M5.Display.height() / 2 + 14);
+  bool released = false;
+  for (;;) {
+    delay(30);
+    M5.update();
+    const bool touched = M5.Touch.getCount() > 0;
+    if (!touched) released = true;
+    else if (released) break;   // a new tap, not the one that was held at bedtime
+  }
+  ESP.restart();
+}
+
 // ── Hooks for the page's pet picker (sim/web/index.html) ───────────────────
 #include "packs.h"
 #ifdef __EMSCRIPTEN__
@@ -96,6 +122,15 @@ SIM_EXPORT int sim_step_goal() { return (int)steps::goal(); }
 SIM_EXPORT int sim_set_step_goal(int g) { steps::setGoal(step_goal::clamp(g)); return (int)steps::goal(); }
 SIM_EXPORT void sim_walk(int n) { if (n > 0 && n <= 5000) simWalk((uint16_t)n); }
 SIM_EXPORT int sim_steps_today() { return (int)steps::today(); }
+// For page tests: "happiness,energy,fullness,millis".
+#include "needs_logic.h"
+Needs simNeeds();       // main.cpp
+SIM_EXPORT const char* sim_status() {
+  static char buf[48];
+  const Needs n = simNeeds();
+  snprintf(buf, sizeof buf, "%u,%u,%u,%lu", n.happiness, n.energy, n.fullness, (unsigned long)millis());
+  return buf;
+}
 // Parent-page stand-ins: a note for the kid, a reminder that rings now, coins.
 #include "notes.h"
 #include "wallet.h"

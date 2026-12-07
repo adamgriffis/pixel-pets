@@ -46,6 +46,7 @@
 #endif
 #if defined(TARGET_SIM)
 #include "../sim/sim_photos.h"
+void sim_power_off();   // sim/sim_main.cpp: the page's "off" screen
 #endif
 
 #if TARGET_HAS_LLM
@@ -2054,6 +2055,20 @@ static uint32_t pickTravelCooldownSec(uint32_t now) {
   uint32_t r = (uint32_t)now * 2654435761u;
   return kTravelCooldownMinSec + ((r >> 11) % range);
 }
+
+// Power the device off. In the simulator M5.Power.powerOff() returns and the
+// loop would keep running (and draining the meters) behind a black screen, so
+// the sim shows its own "off" screen and waits there for a tap.
+static void powerOffDevice() {
+  M5.Power.powerOff();
+#if defined(TARGET_SIM)
+  sim_power_off();
+#endif
+}
+#if defined(TARGET_SIM)
+// For page tests: the meters the pet shows now.
+Needs simNeeds() { return g_pet.persisted.needs; }
+#endif
 
 // ─── Parental play-time limit ───────────────────────────────────────────────
 
@@ -6708,7 +6723,7 @@ void setup() {
       }
       if (!resetFired) {
         Serial.println(F("[lockout] window elapsed without override, powering off"));
-        M5.Power.powerOff();
+        powerOffDevice();
         return;
       }
     }
@@ -7643,7 +7658,7 @@ void loop() {
   }
   if (g_pet.shutdownAnnouncedAtMs != 0 &&
       now - g_pet.shutdownAnnouncedAtMs >= kBedtimeTotalMs) {
-    M5.Power.powerOff();
+    powerOffDevice();
   }
 
   // Weather — re-rolls on scene change + on a 60-120 s cadence.
