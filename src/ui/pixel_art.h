@@ -36,9 +36,17 @@ enum class Item : uint8_t {
 // when present, else from small built-in sketches. Sparkle and Stink animate.
 void drawItem(M5Canvas& c, Item it, int cx, int cy, int scale = 2);
 
-// Shop hat `hat` (games::kShop art index) with its brim's bottom-centre at
-// (cx, bottom). From /fs/hats.pxit; draws nothing when the file is missing.
-void drawHat(M5Canvas& c, int hat, int cx, int bottom, int scale = 2);
+// Shop art atlases, in shop::Kind order: hats (24 px, brim on the bottom
+// row), glasses and neckwear (32 px, centred on the eyes / neck line at row
+// 12), toys (the 16 px item icons) and furniture (32 px, standing on the
+// bottom row). Files /fs/{hats,eyewear,neckwear,items,furniture}.pxit.
+enum class Atlas : uint8_t { Hats, Glasses, Neck, Toys, Furniture, Count };
+// Cell index of `name` (the manifest's "order" id), or -1 when missing.
+int  atlasFind(Atlas a, const char* name);
+// Cell edge in pixels, 0 when the atlas file is missing.
+int  atlasCell(Atlas a);
+// Cell `i` with its top-left corner at (x0, y0), at scaleQ/4 (4 = 1x).
+void drawAtlasQ(M5Canvas& c, Atlas a, int i, int x0, int y0, int scaleQ);
 
 // Camera face filter: the species' ears, nose, beak, antennae or beard on a
 // face centred at (cx, cy) that is faceW pixels wide.

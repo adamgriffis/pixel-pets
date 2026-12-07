@@ -774,12 +774,13 @@ void touchTug(const View& v, int x, int y) {
 }
 
 // ── Picker ────────────────────────────────────────────────────────────────
-constexpr int kTiles = games::kCount + 1;   // every game, then the shop
-void tileRect(int i, int& x, int& y) { x = 8 + (i % 2) * 116; y = 32 + (i / 2) * 56; }
+constexpr int kTiles = games::kCount + 2;   // every game, then the shop and My Stuff
+constexpr int kTileH = 42;
+void tileRect(int i, int& x, int& y) { x = 8 + (i % 2) * 116; y = 30 + (i / 2) * 48; }
 Item tileItem(int i) {
   static const Item k[games::kCount] = {Item::Apple, Item::Berries, Item::Gift, Item::Star, Item::Bug,
                                         Item::Frisbee, Item::Bone, Item::Ball, Item::Heart};
-  return i < games::kCount ? k[i] : Item::Coin;
+  return i < games::kCount ? k[i] : i == games::kCount ? Item::Coin : Item::Teddy;
 }
 
 void miniStart(Id id, uint32_t now) {
@@ -850,15 +851,16 @@ void miniLeave() {
 void drawGameMenu(M5Canvas& c, const View& v) {
   c.fillScreen(lgfx::color565(0xE4, 0xEE, 0xFF));
   header(c, "GAMES");
-  coinBadge(c, v.coins, kW - 6, 6);
+  walletBadges(c, v, kW - 6, 6);
   for (int i = 0; i < kTiles; ++i) {
     int x, y;
     tileRect(i, x, y);
-    c.fillRect(x + 2, y + 2, 108, 48, kInk);
-    c.fillRect(x, y, 108, 48, i == games::kCount ? lgfx::color565(255, 236, 170) : kWhite);
-    c.drawRect(x, y, 108, 48, kInk);
-    pixel_art::drawItem(c, tileItem(i), x + 22, y + 24, 2);
-    label(c, i < games::kCount ? games::info((Id)i).name : "SHOP", x + 42, y + 24, middle_left);
+    c.fillRect(x + 2, y + 2, 108, kTileH, kInk);
+    c.fillRect(x, y, 108, kTileH, i >= games::kCount ? lgfx::color565(255, 236, 170) : kWhite);
+    c.drawRect(x, y, 108, kTileH, kInk);
+    pixel_art::drawItem(c, tileItem(i), x + 22, y + kTileH / 2, 2);
+    label(c, i < games::kCount ? games::info((Id)i).name : i == games::kCount ? "SHOP" : "MY STUFF",
+          x + 42, y + kTileH / 2, middle_left);
   }
 }
 
@@ -870,8 +872,9 @@ Command touchGameMenu(M5Canvas& c, const View& v, int x, int y, bool wasPressed)
   for (int i = 0; i < kTiles; ++i) {
     int tx, ty;
     tileRect(i, tx, ty);
-    if (!inside(x, y, tx, ty, 108, 48)) continue;
+    if (!inside(x, y, tx, ty, 108, kTileH)) continue;
     if (i == games::kCount) { shopReset(); goTo(Screen::Shop, v.now); return out; }
+    if (i == games::kCount + 1) { stuffReset(shop::Kind::Hat, -1, false); goTo(Screen::Stuff, v.now); return out; }
     if (v.needs.energy < 10) { say("TOO TIRED. LET ME REST", v.now); goTo(Screen::Home, v.now); return out; }
     out.cmd = Cmd::GameStart;
     out.arg = i;

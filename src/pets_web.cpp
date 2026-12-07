@@ -194,16 +194,20 @@ void handlePage() {
   }
   h += F("<button type='submit'>Save reminders</button></form>");
 
-  // Coins from games and what was bought.
-  h += F("<form><h2 style='margin:0'>Coins and shop</h2><p style='margin:4px 0 0;font-size:14px'>");
+  // Coins from games, stars from walking and care, and what was bought.
+  h += F("<form><h2 style='margin:0'>Coins, stars and shop</h2><p style='margin:4px 0 0;font-size:14px'>");
   h += plural(wallet::coins(), "coin", "coins");
-  h += F(" saved. Bought: ");
+  h += F(" and ");
+  h += plural(wallet::stars(), "star", "stars");
+  h += F(" saved (");
+  h += plural(wallet::starsEarned(), "star", "stars");
+  h += F(" earned in all). Stars come from the step goal, a happy pet and growing up. Bought: ");
   bool any = false;
-  for (int i = 0; i < games::kShopCount; ++i) {
+  for (int i = 0; i < shop::kCount; ++i) {
     if (!wallet::owns(i)) continue;
     if (any) h += F(", ");
     any = true;
-    String n = games::kShop[i].name;
+    String n = shop::kItems[i].name;
     n.toLowerCase();
     h += n;
   }

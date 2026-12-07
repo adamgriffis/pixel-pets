@@ -1,4 +1,6 @@
 #include "packs.h"
+
+#include <math.h>
 #include "storage.h"
 #include "skins.h"
 
@@ -490,28 +492,59 @@ void drawActiveQ(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, i
   drawFrameQ(c, px, g_pet.skin, cell, cx, cy, scaleQ, flipX);
 }
 
-bool headTop(PetState state, uint32_t now_ms, int scaleQ, bool flipX, int& dx, int& dy) {
-  if (!g_pet.ok) return false;
-  if (!hasState(state)) state = fallback(state);
-  uint8_t s = (uint8_t)state < kPackStateCount ? (uint8_t)state : 0;
-  uint8_t fi = (uint8_t)((now_ms / g_pet.frameMs[s]) % g_pet.frames[s]);
-  const int cell = g_pet.cell;
-  const uint8_t* px = g_pet.pixels + (size_t)(g_pet.firstFrame[s] + fi) * cell * cell;
-  // Look in the middle third, so ears and tails at the sides don't count.
+namespace {
+// The head top of one frame in cell pixels: the middle of the topmost row
+// that is at least half opaque within the middle third (so ears, tails and a
+// single tuft or horn tip don't count and a hat sits on the crown).
+bool headTopCell(const uint8_t* px, int cell, float& mid, int& top) {
   const int lo = cell / 3, hi = cell - cell / 3;
   for (int y = 0; y < cell; ++y) {
-    int first = -1, last = -1;
+    int first = -1, last = -1, n = 0;
     for (int x = lo; x < hi; ++x)
-      if (px[y * cell + x]) { if (first < 0) first = x; last = x; }
-    if (first < 0) continue;
-    // The middle of everything opaque on this row within the window.
-    float mid = (first + last + 1) / 2.0f;
-    if (flipX) mid = cell - mid;
-    dx = (int)((mid - cell / 2.0f) * scaleQ / 4);
-    dy = (y - cell / 2) * scaleQ / 4;
+      if (px[y * cell + x]) { if (first < 0) first = x; last = x; ++n; }
+    if (n * 2 < hi - lo) continue;
+    mid = (first + last + 1) / 2.0f;
+    top = y;
     return true;
   }
   return false;
+}
+
+const uint8_t* currentFrame(PetState state, uint32_t now_ms) {
+  if (!hasState(state)) state = fallback(state);
+  uint8_t s = (uint8_t)state < kPackStateCount ? (uint8_t)state : 0;
+  uint8_t fi = (uint8_t)((now_ms / g_pet.frameMs[s]) % g_pet.frames[s]);
+  return g_pet.pixels + (size_t)(g_pet.firstFrame[s] + fi) * g_pet.cell * g_pet.cell;
+}
+}  // namespace
+
+bool headTop(PetState state, uint32_t now_ms, int scaleQ, bool flipX, int& dx, int& dy) {
+  if (!g_pet.ok) return false;
+  const int cell = g_pet.cell;
+  float mid;
+  int top;
+  if (!headTopCell(currentFrame(state, now_ms), cell, mid, top)) return false;
+  if (flipX) mid = cell - mid;
+  dx = (int)((mid - cell / 2.0f) * scaleQ / 4);
+  dy = (top - cell / 2) * scaleQ / 4;
+  return true;
+}
+
+bool followPoint(PetState state, uint32_t now_ms, int scaleQ, bool flipX, float ax, float ay,
+                 int& dx, int& dy) {
+  if (!g_pet.ok) return false;
+  const int cell = g_pet.cell;
+  float mid0 = cell / 2.0f, mid = mid0;
+  int top0 = 0, top = 0;
+  const uint8_t* ref = g_pet.pixels + (size_t)g_pet.firstFrame[0] * cell * cell;
+  if (headTopCell(ref, cell, mid0, top0) && headTopCell(currentFrame(state, now_ms), cell, mid, top)) {
+    ax += mid - mid0;
+    ay += top - top0;
+  }
+  if (flipX) ax = cell - ax;
+  dx = (int)lroundf((ax - cell / 2.0f) * scaleQ / 4);
+  dy = (int)lroundf((ay - cell / 2.0f) * scaleQ / 4);
+  return true;
 }
 
 void drawActive(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, int scale,

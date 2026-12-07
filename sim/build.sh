@@ -114,6 +114,9 @@ python3 "$ROOT/tools/make_items.py" "$ROOT/packs/items/items.json" -o "$OBJ/fs/i
 python3 "$ROOT/tools/make_items.py" "$ROOT/packs/icons/icons.json" -o "$OBJ/fs/icons.pxit" >/dev/null
 python3 "$ROOT/tools/make_items.py" "$ROOT/packs/icons/icons36.json" -o "$OBJ/fs/icons36.pxit" >/dev/null
 python3 "$ROOT/tools/make_items.py" "$ROOT/packs/hats/hats.json" -o "$OBJ/fs/hats.pxit" >/dev/null
+python3 "$ROOT/tools/make_items.py" "$ROOT/packs/wear/eyewear.json" -o "$OBJ/fs/eyewear.pxit" >/dev/null
+python3 "$ROOT/tools/make_items.py" "$ROOT/packs/wear/neckwear.json" -o "$OBJ/fs/neckwear.pxit" >/dev/null
+python3 "$ROOT/tools/make_items.py" "$ROOT/packs/furniture/furniture.json" -o "$OBJ/fs/furniture.pxit" >/dev/null
 python3 "$ROOT/tools/make_animals.py" "$ROOT/packs/animals/animals.json" -o "$OBJ/fs/animals" >/dev/null
 
 em++ "${COMMON[@]}" "${OBJS[@]}" -o "$OUT/pixelpets.js" \

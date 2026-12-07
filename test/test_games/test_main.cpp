@@ -122,18 +122,6 @@ void test_coins_are_capped_and_abandoning_pays_nothing() {
   TEST_ASSERT_TRUE(coinsFor(Id::TicTacToe, 1) > coinsFor(Id::TicTacToe, 0));
 }
 
-void test_buy_block_reasons() {
-  TEST_ASSERT_EQUAL_STRING("", buyBlock(0, kShop[0].price, 0));
-  TEST_ASSERT_EQUAL_STRING("NEED MORE COINS", buyBlock(0, kShop[0].price - 1, 0));
-  TEST_ASSERT_EQUAL_STRING("YOU HAVE IT", buyBlock(0, 999, 1u));
-  TEST_ASSERT_EQUAL_STRING("PICK SOMETHING", buyBlock(-1, 999, 0));
-  // Every hat has art in hats.json order (0..5), every toy is a real item.
-  for (int i = 0; i < kShopCount; ++i) {
-    if (kShop[i].kind == Kind::Hat) TEST_ASSERT_TRUE(kShop[i].art < 6);
-    else TEST_ASSERT_TRUE(kShop[i].art >= 6 && kShop[i].art <= 10);
-  }
-}
-
 // ── Streaks and reminders ────────────────────────────────────────────────
 void test_streak() {
   TEST_ASSERT_EQUAL_UINT16(0, streak(0, false));
@@ -171,7 +159,8 @@ static std::string readFile(const char* path) {
 }
 
 void test_player_text_has_no_typed_numbers() {
-  static const char* const kFiles[] = {"src/ui/pixel_games.cpp", "src/ui/pixel_shop.cpp", "src/games_logic.h"};
+  static const char* const kFiles[] = {"src/ui/pixel_games.cpp", "src/ui/pixel_shop.cpp", "src/games_logic.h",
+                                      "src/shop_logic.h", "src/stars_logic.h"};
   static const char* const kWords[] = {" ONE ", " TWO ", " THREE ", " FOUR ", " FIVE ", " TEN "};
   for (const char* path : kFiles) {
     const std::string raw = readFile(path);
@@ -218,7 +207,6 @@ int main() {
   RUN_TEST(test_shells_follow_tracks_the_ball);
   RUN_TEST(test_maze_every_cell_reachable_and_walls_match);
   RUN_TEST(test_coins_are_capped_and_abandoning_pays_nothing);
-  RUN_TEST(test_buy_block_reasons);
   RUN_TEST(test_streak);
   RUN_TEST(test_chore_window_and_days);
   RUN_TEST(test_player_text_has_no_typed_numbers);

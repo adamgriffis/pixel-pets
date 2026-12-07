@@ -144,6 +144,7 @@ SIM_EXPORT void sim_remind_now(const char* t) {
   notes::setChore(0, c);
 }
 SIM_EXPORT void sim_add_coins(int n) { wallet::adjust(n); }
+SIM_EXPORT void sim_add_stars(int n) { wallet::adjustStars(n); }
 // The page writes an uploaded .pxpk to `path` first; this validates and installs it.
 SIM_EXPORT int sim_install_pack(const char* path) { return packs::installFromFile(path) ? 1 : 0; }
 SIM_EXPORT const char* sim_pack_error() { return packs::lastError(); }
