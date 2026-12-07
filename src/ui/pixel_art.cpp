@@ -164,6 +164,7 @@ void chooseScene(const char* id) {
 
 const char* homeSceneFor(const char* petId) {
   if (!petId) return "meadow";
+  if (strstr(petId, "tricera") || strstr(petId, "raptor") || strstr(petId, "saurus")) return "dino_valley";
   if (strstr(petId, "ant"))     return "garden";
   if (strstr(petId, "dragon"))  return "desert";
   if (strstr(petId, "duck"))    return "pond";
@@ -371,6 +372,9 @@ FilterColors filterColors(const char* id) {
   auto C = [](uint8_t r, uint8_t g, uint8_t b) { return lgfx::color565(r, g, b); };
   const uint16_t ink = C(0x1A, 0x1C, 0x2C);
   if (!id) id = "";
+  if (strstr(id, "tricera")) return {C(0x7A, 0x9A, 0x48), C(0xD8, 0x7A, 0x3A), C(0xF4, 0xEC, 0xD0), ink};
+  if (strstr(id, "raptor"))  return {C(0x9A, 0x6A, 0x42), C(0xF0, 0xDC, 0xB4), ink, ink};
+  if (strstr(id, "saurus"))  return {C(0x7E, 0x92, 0xA8), C(0xD8, 0xE2, 0xEA), ink, ink};
   if (strstr(id, "arctic"))  return {C(0xF4, 0xF6, 0xFA), C(0xF2, 0xB8, 0xC6), ink, ink};
   if (strstr(id, "red_wolf"))return {C(0xC0, 0x66, 0x3A), C(0xF2, 0xB8, 0xA0), ink, ink};
   if (strstr(id, "wolf"))    return {C(0x8A, 0x8E, 0x9A), C(0xF2, 0xB8, 0xC6), ink, ink};
@@ -405,7 +409,35 @@ void drawFaceFilter(M5Canvas& c, const char* id, int cx, int cy, int faceW, uint
   const int top = cy - faceW * 55 / 100;
   const int wig = (now / 420) % 2 ? u / 2 : 0;   // ears and antennae twitch
 
-  if (strstr(id, "wolf")) {
+  if (strstr(id, "tricera")) {
+    // Bony frill fanned behind the head, two brow horns and a nose horn.
+    const int r = hw + 2 * u;
+    for (int a = 200; a <= 340; a += 20) {
+      const float t = a * 3.14159f / 180.0f;
+      const float ca = cosf(t), sa = sinf(t);
+      const int bx = cx + (int)(ca * (r - 2 * u)), by = top + 2 * u + (int)(sa * (r - 2 * u));
+      const int tx = cx + (int)(ca * (r + u)), ty = top + 2 * u + (int)(sa * (r + u));
+      const int px = (int)(-sa * 3 * u / 2), py = (int)(ca * 3 * u / 2);
+      outlinedTri(c, bx - px, by - py, bx + px, by + py, tx, ty, k.inner, k.line);
+    }
+    for (int s = -1; s <= 1; s += 2) {
+      const int hx = cx + s * hw * 45 / 100;
+      outlinedTri(c, hx - u, top + u, hx + u, top + u, hx + s * u, top - 4 * u - wig, k.nose, k.line);
+    }
+    outlinedTri(c, cx - u, cy + u, cx + u, cy + u, cx, cy - 2 * u, k.nose, k.line);
+  } else if (strstr(id, "raptor")) {
+    // A crest of feathers that ruffles.
+    for (int i = -2; i <= 2; ++i) {
+      const int bx = cx + i * 3 * u / 2, by = top + u;
+      const int tip = (i == 0 ? 6 : i == -1 || i == 1 ? 5 : 3) * u + ((i + 2) % 2 ? wig : 0);
+      outlinedTri(c, bx - u, by, bx + u, by, bx + i * u / 2, by - tip, i % 2 ? k.inner : k.main, k.line);
+    }
+  } else if (strstr(id, "saurus")) {
+    // The bump on top of a brachiosaurus head.
+    c.fillCircle(cx, top - u + wig / 2, 3 * u, k.main);
+    c.drawCircle(cx, top - u + wig / 2, 3 * u, k.line);
+    c.fillCircle(cx - u, top - 2 * u + wig / 2, u, k.inner);
+  } else if (strstr(id, "wolf")) {
     for (int s = -1; s <= 1; s += 2) {
       const int bx0 = cx + s * hw * 95 / 100, bx1 = cx + s * hw * 22 / 100;
       const int ax = cx + s * hw * 80 / 100 + s * wig, ay = top - 4 * u;

@@ -430,6 +430,12 @@ int      g_card = -1;           // open card (pack index), -1 = the grid
 uint32_t g_cardFact = 0;        // which fact the card shows
 int      g_lockedTap = -1;      // locked tile tapped: show how to unlock it
 uint32_t g_lockedTapMs = 0;
+int      g_albumPage = 0;       // 8 cards a page
+
+constexpr int kAlbumPerPage = 8;
+constexpr int kPageBtnW = 40;
+
+int albumPages() { return (packs::count() + kAlbumPerPage - 1) / kAlbumPerPage; }
 
 // The pet's shape in one colour (a locked card).
 void drawSilhouette(M5Canvas& c, const char* id, int cx, int cy, int scaleQ, uint16_t col) {
@@ -509,12 +515,21 @@ void drawCard(M5Canvas& c, const View& v, uint8_t i) {
   const bool many = animals::factCount(info->id) > 1;
   if (many) button(c, 10, kCardBtnY, 104, 28, "NEXT FACT");
   if (animals::hasCall(info->id)) button(c, 126, kCardBtnY, 104, 28, "HEAR IT");
+  else if (animals::isExtinct(info->id)) label2(c, "NOBODY KNOWS HOW IT SOUNDED", 178, kCardBtnY + 2, 100);
   else label2(c, "NO SOUND FOR THIS ANIMAL YET", 178, kCardBtnY + 2, 100);
   (void)v;
 }
 }  // namespace
 
-void albumReset() { g_card = -1; g_lockedTap = -1; }
+void albumReset() {
+  g_card = -1;
+  g_lockedTap = -1;
+  g_albumPage = 0;
+  // Open on the page that holds a newly unlocked card.
+  const char* fresh = pets::albumNewSpecies();
+  for (int i = 0; fresh[0] && i < packs::count(); ++i)
+    if (strcmp(packs::info(i)->id, fresh) == 0) g_albumPage = i / kAlbumPerPage;
+}
 
 void drawAlbum(M5Canvas& c, const View& v) {
   if (g_card >= 0 && g_card < packs::count()) { drawCard(c, v, (uint8_t)g_card); return; }
@@ -526,11 +541,14 @@ void drawAlbum(M5Canvas& c, const View& v) {
   snprintf(title, sizeof title, "ALBUM  %d OF %d", found, n);
   header(c, title);
   const char* fresh = pets::albumNewSpecies();
-  for (int i = 0; i < n && i < 8; ++i) {
+  const int pages = albumPages();
+  if (g_albumPage >= pages) g_albumPage = 0;
+  const int first = g_albumPage * kAlbumPerPage;
+  for (int i = first; i < n && i < first + kAlbumPerPage; ++i) {
     const packs::PackInfo* info = packs::info(i);
     const bool open = pets::albumFind(info->id) != nullptr;
     int x, y;
-    tileRect(i, x, y);
+    tileRect(i - first, x, y);
     c.fillRect(x + 2, y + 2, kTileW - 4, kTileH - 4, open ? kWhite : lgfx::color565(0xD8, 0xD2, 0xC4));
     c.drawRect(x + 2, y + 2, kTileW - 4, kTileH - 4, kInk);
     c.setClipRect(x + 3, y + 3, kTileW - 6, kTileH - 6);
@@ -549,9 +567,34 @@ void drawAlbum(M5Canvas& c, const View& v) {
       char* sp = strchr(nm, ' ');
       if (sp) *sp = 0;
       const char* two = sp ? sp + 1 : "";
-      const bool bold = c.textWidth(nm) <= room && c.textWidth(two) <= room;
-      label(c, nm, x + 50, y + (sp ? 13 : 20), top_left, bold);
-      if (sp) label(c, two, x + 50, y + 25, top_left, bold);
+      // One long word (VELOCIRAPTOR): break it with a hyphen where it fits.
+      setFont(c);
+      if (!sp && c.textWidth(nm) > room) {
+        // Prefer a syllable break (vowel | consonant vowel): VELOCI-RAPTOR.
+        auto vowel = [](char ch) { return strchr("AEIOUY", ch) != nullptr; };
+        char head[24];
+        const size_t len = strlen(nm);
+        size_t cut = 0;
+        for (size_t k = len - 2; k >= 2 && !cut; --k) {
+          if (!vowel(nm[k - 1]) || vowel(nm[k]) || !vowel(nm[k + 1])) continue;
+          snprintf(head, sizeof head, "%.*s-", (int)k, nm);
+          if (c.textWidth(head) <= room && c.textWidth(nm + k) <= room) cut = k;
+        }
+        if (!cut) {
+          for (cut = len - 1; cut > 2; --cut) {
+            snprintf(head, sizeof head, "%.*s-", (int)cut, nm);
+            if (c.textWidth(head) <= room) break;
+          }
+        }
+        snprintf(head, sizeof head, "%.*s-", (int)cut, nm);
+        label(c, head, x + 50, y + 13, top_left, false);
+        label(c, nm + cut, x + 50, y + 25, top_left, false);
+      } else {
+        setFont(c, true);
+        const bool bold = c.textWidth(nm) <= room && c.textWidth(two) <= room;
+        label(c, nm, x + 50, y + (sp ? 13 : 20), top_left, bold);
+        if (sp) label(c, two, x + 50, y + 25, top_left, bold);
+      }
     }
     if (open && fresh[0] && strcmp(fresh, info->id) == 0)
       pixel_art::drawItem(c, Item::Star, x + kTileW - 12, y + kTileH - 14, 1);
@@ -559,9 +602,15 @@ void drawAlbum(M5Canvas& c, const View& v) {
   c.fillRect(0, kH - kNavH, kW, kNavH, kBar);
   c.drawFastHLine(0, kH - kNavH, kW, kInk);
   const bool hint = g_lockedTap >= 0 && v.now - g_lockedTapMs < 4000;
+  // More cards than fit: page arrows at the ends of the bar.
+  const bool paged = pages > 1;
+  if (paged) {
+    button(c, 6, kH - kNavH + 8, kPageBtnW, 28, "<", false, g_albumPage > 0);
+    button(c, kW - 6 - kPageBtnW, kH - kNavH + 8, kPageBtnW, 28, ">", false, g_albumPage < pages - 1);
+  }
   label2(c, hint ? "GROW UP A PET THAT LOOKS LIKE THIS TO UNLOCK ITS CARD."
                  : found ? "TAP A CARD TO SEE THE REAL ANIMAL" : "GROW UP A PET TO UNLOCK ITS CARD.",
-         kW / 2, kH - kNavH + 10, kW - 16);
+         kW / 2, kH - kNavH + 10, paged ? kW - 20 - 2 * kPageBtnW : kW - 16);
 }
 
 Command touchAlbum(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
@@ -575,9 +624,17 @@ Command touchAlbum(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
     return {};
   }
   if (headerBackHit(x, y)) { goTo(Screen::Home, v.now); return {}; }
-  for (int i = 0; i < packs::count() && i < 8; ++i) {
+  const int pages = albumPages();
+  if (pages > 1 && y >= kH - kNavH) {
+    if (inside(x, y, 6, kH - kNavH + 8, kPageBtnW, 28) && g_albumPage > 0) --g_albumPage;
+    else if (inside(x, y, kW - 6 - kPageBtnW, kH - kNavH + 8, kPageBtnW, 28) && g_albumPage < pages - 1) ++g_albumPage;
+    g_lockedTap = -1;
+    return {};
+  }
+  const int first = g_albumPage * kAlbumPerPage;
+  for (int i = first; i < packs::count() && i < first + kAlbumPerPage; ++i) {
     int tx, ty;
-    tileRect(i, tx, ty);
+    tileRect(i - first, tx, ty);
     if (!inside(x, y, tx, ty, kTileW, kTileH)) continue;
     if (pets::albumFind(packs::info(i)->id)) {
       g_card = i;

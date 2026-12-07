@@ -3,6 +3,7 @@
 
 Output, one fact per line:
   animals/<pet_id>.txt      species facts
+  animals/<pet_id>.fossil   empty marker: the species is extinct ("extinct" list)
   animals/habitats.txt      <scene_id>=<fact>
   animals/<pet_id>.wav      call, if packs/animals/sounds/<pet_id>.* exists
   animals/<pet_id>.credit   album photo author and licence, from photos/CREDITS.json
@@ -32,6 +33,9 @@ def main():
     data = json.loads(src.read_text())
     for pet, facts in data["pets"].items():
         (out / f"{pet}.txt").write_text("\n".join(f.strip() for f in facts) + "\n")
+    for pet in data.get("extinct", []):
+        if pet in data["pets"]:
+            (out / f"{pet}.fossil").write_text("")
     (out / "habitats.txt").write_text(
         "".join(f"{k}={v.strip()}\n" for k, v in data.get("habitats", {}).items()))
     photos = src.parent / "photos"
@@ -55,7 +59,8 @@ def main():
             for pid, c in json.loads(credits.read_text()).items():
                 if pid in data["pets"]:
                     # The device font is ASCII: fold accents, drop notes in brackets.
-                    who = re.sub(r"\s*\(.*?\)", "", c["author"])
+                    # short_author, if given, is a shorter form that fits the card.
+                    who = re.sub(r"\s*\(.*?\)", "", c.get("short_author", c["author"]))
                     who = unicodedata.normalize("NFKD", who).encode("ascii", "ignore").decode()
                     (out / f"{pid}.credit").write_text(f"PHOTO: {who}, {c['license']}\n")
     sounds = src.parent / "sounds"

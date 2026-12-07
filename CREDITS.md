@@ -36,7 +36,7 @@ to see the breakdown.
 
 ## Animal album photos
 
-The album photos in `packs/animals/photos/` come from Wikimedia Commons. Each one is cropped to 200x150 and lightly sharpened. The crops are shared under the same licence as the original photo. The device shows each photo's author and licence on its album card.
+The album photos in `packs/animals/photos/` come from Wikimedia Commons. The dinosaurs are extinct, so their photos show museum fossil skeletons. Each one is cropped to 200x150 and lightly sharpened. The crops are shared under the same licence as the original photo. The device shows each photo's author and licence on its album card.
 
 | Species | Photo | Author | Licence |
 |---|---|---|---|
@@ -48,6 +48,9 @@ The album photos in `packs/animals/photos/` come from Wikimedia Commons. Each on
 | bearded_dragon | [Bartagame (fcm)](https://commons.wikimedia.org/wiki/File:Bartagame_(fcm).jpg) | Frank C. Müller | [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/) |
 | bufflehead_duck | [Bufflehead (male)](https://commons.wikimedia.org/wiki/File:Bufflehead_(male)_(16255698348).jpg) | Don Faulkner | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) |
 | prairie_dog | [Prairie dog Theodore Roosevelt NP ND1](https://commons.wikimedia.org/wiki/File:Prairie_dog_Theodore_Roosevelt_NP_ND1.jpg) | Acroterion | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| triceratops | [Triceratops skeleton - Ulster Museum 1](https://commons.wikimedia.org/wiki/File:Triceratops_skeleton_-_Ulster_Museum_1.JPG) | Bazonka | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| velociraptor | [Velociraptor Wyoming Dinosaur Center](https://commons.wikimedia.org/wiki/File:Velociraptor_Wyoming_Dinosaur_Center.jpg) | Ben Townsend from Blacksburg, Virginia (via Flickr) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| brachiosaurus | [FMNH Brachiosaurus](https://commons.wikimedia.org/wiki/File:FMNH_Brachiosaurus.JPG) | AStrangerintheAlps | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
 
 ## In-app credits
 

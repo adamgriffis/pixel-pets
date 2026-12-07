@@ -14,6 +14,8 @@ bool habitatFact(const char* sceneId, char* out, size_t n);
 // Plays the species' recorded call. False if there is no recording.
 bool playCall(const char* speciesId);
 bool hasCall(const char* speciesId);
+// True for species known only from fossils (dinosaurs): no call exists.
+bool isExtinct(const char* speciesId);
 // Draws the album photo (animals/<id>.photo) with its top-left at x, y.
 // False if there is none.
 bool drawPhoto(M5Canvas& c, const char* speciesId, int x, int y);

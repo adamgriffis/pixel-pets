@@ -28,6 +28,14 @@
       "name": "Prairie",
       "file": "prairie.png"
     },
+    "dino_valley": {
+      "name": "Dino valley",
+      "file": "dino_valley.png"
+    },
+    "dino_valley_night": {
+      "name": "Dino valley",
+      "file": "dino_valley_night.png"
+    },
     "playground": {
       "name": "Playground",
       "file": "playground.png"
