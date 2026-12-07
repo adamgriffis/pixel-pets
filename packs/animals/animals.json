@@ -1,5 +1,5 @@
 {
-  "_note": "Kid-friendly species facts and habitat facts. One fact per pet is shown each day; habitat facts show on arrival in Travel. Keep each fact under ~110 characters so it fits the fact card.",
+  "_note": "Kid-friendly species facts and habitat facts. One fact per pet is shown each day; habitat facts show on arrival in Travel. Keep each fact under ~110 characters so it fits the fact card. Species listed in 'extinct' are known only from fossils: their album photo is a fossil and they have no call.",
   "pets": {
     "gray_wolf": [
       "Wolves live and hunt together in family groups called packs.",
@@ -80,6 +80,36 @@
       "Prairie dogs jump up and yip to say 'all clear!'",
       "Prairie dogs eat mostly grass and other plants.",
       "Baby prairie dogs are called pups."
+    ],
+    "triceratops": [
+      "Triceratops means 'three-horned face'.",
+      "Triceratops lived about 66 million years ago, at the very end of the dinosaur age.",
+      "Triceratops snipped plants with a sharp beak, like a giant parrot.",
+      "Its big frill was made of bone. It may have helped it show off to other triceratops.",
+      "Triceratops had hundreds of teeth. New ones grew in when old ones wore out.",
+      "Scientists found a triceratops bone with T. rex bite marks on it.",
+      "Triceratops fossils are found in the western United States and Canada.",
+      "A triceratops skull could be longer than a grown-up is tall."
+    ],
+    "velociraptor": [
+      "Velociraptor was about the size of a turkey, much smaller than in the movies.",
+      "Velociraptor had feathers. Its arm bone has little bumps where big feathers grew.",
+      "Velociraptor means 'swift thief'.",
+      "It had a big curved claw on each foot and held it up off the ground.",
+      "Velociraptor lived about 75 million years ago in what is now Mongolia.",
+      "One famous fossil shows a velociraptor and a protoceratops locked in a fight.",
+      "Velociraptor could not fly, but it was a close cousin of the first birds.",
+      "Birds are living dinosaurs, so a chicken is a far-off relative of velociraptor!"
+    ],
+    "brachiosaurus": [
+      "Brachiosaurus means 'arm lizard'. Its front legs were longer than its back legs.",
+      "Brachiosaurus lived about 154 million years ago, in the Jurassic period.",
+      "Brachiosaurus could reach leaves as high as a three-story building.",
+      "Brachiosaurus was about as long as two school buses.",
+      "Brachiosaurus had a big bump on top of its head, around its nose.",
+      "Brachiosaurus ate plants and swallowed them without much chewing.",
+      "The first brachiosaurus bones were found in Colorado in 1900.",
+      "A grown brachiosaurus weighed as much as several elephants."
     ]
   },
   "habitats": {
@@ -87,6 +117,12 @@
     "garden": "A spoonful of garden soil holds more tiny living things than there are people on Earth.",
     "desert": "Deserts get less than 10 inches of rain a year. Some deserts are cold!",
     "pond": "Ponds are shallow, so sunlight reaches the bottom and plants grow everywhere.",
-    "prairie": "Prairie grass roots can grow deeper than a grown-up is tall."
-  }
+    "prairie": "Prairie grass roots can grow deeper than a grown-up is tall.",
+    "dino_valley": "Ferns grew on Earth long before flowers. Many plant-eating dinosaurs munched them."
+  },
+  "extinct": [
+    "triceratops",
+    "velociraptor",
+    "brachiosaurus"
+  ]
 }

@@ -54,5 +54,27 @@
     "license": "CC BY-SA 4.0",
     "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
     "source": "https://commons.wikimedia.org/wiki/File:Prairie_dog_Theodore_Roosevelt_NP_ND1.jpg"
+  },
+  "triceratops": {
+    "title": "Triceratops skeleton - Ulster Museum 1",
+    "author": "Bazonka",
+    "license": "CC BY-SA 3.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Triceratops_skeleton_-_Ulster_Museum_1.JPG"
+  },
+  "velociraptor": {
+    "title": "Velociraptor Wyoming Dinosaur Center",
+    "author": "Ben Townsend from Blacksburg, Virginia (via Flickr)",
+    "license": "CC BY 2.0",
+    "license_url": "https://creativecommons.org/licenses/by/2.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Velociraptor_Wyoming_Dinosaur_Center.jpg",
+    "short_author": "Ben Townsend"
+  },
+  "brachiosaurus": {
+    "title": "FMNH Brachiosaurus",
+    "author": "AStrangerintheAlps",
+    "license": "CC BY-SA 3.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:FMNH_Brachiosaurus.JPG"
   }
 }

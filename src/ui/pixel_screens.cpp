@@ -323,13 +323,24 @@ Command touchPets(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
 }
 
 // ── Travel ────────────────────────────────────────────────────────────────
+namespace {
+constexpr int kTravelPerPage = 6;
+constexpr int kTravelBtnY = 262, kTravelBtnW = 40;
+int g_travelPage = 0;
+int travelPages() { return (pixel_art::sceneCount() + kTravelPerPage - 1) / kTravelPerPage; }
+}  // namespace
+
 void drawTravel(M5Canvas& c, const View& v) {
   c.fillScreen(lgfx::color565(0xE4, 0xEE, 0xFF));
   header(c, "WHERE TO?");
   const int n = pixel_art::sceneCount();
   const char* cur = sceneFor(v);
-  for (int i = 0; i < n && i < 6; ++i) {
-    const int x = 12 + (i % 3) * 74, y = 34 + (i / 3) * 112;
+  const int pages = travelPages();
+  if (g_travelPage >= pages) g_travelPage = 0;
+  const int first = g_travelPage * kTravelPerPage;
+  for (int i = first; i < n && i < first + kTravelPerPage; ++i) {
+    const int k = i - first;
+    const int x = 12 + (k % 3) * 74, y = 34 + (k / 3) * 112;
     const bool here = strcmp(pixel_art::sceneId(i), cur) == 0;
     c.fillRect(x + 2, y + 2, 64, 84, kInk);
     pixel_art::drawSceneThumb(c, pixel_art::sceneId(i), x - 2, y - 2, 4);
@@ -339,6 +350,13 @@ void drawTravel(M5Canvas& c, const View& v) {
     if (strcmp(pixel_art::sceneId(i), pixel_art::homeSceneFor(v.petId)) == 0)
       icon(c, Icon::Heart, x + 44, y + 1, kHeart, 1);
   }
+  if (pages > 1) {
+    button(c, 8, kTravelBtnY, kTravelBtnW, 28, "<", false, g_travelPage > 0);
+    button(c, kW - 8 - kTravelBtnW, kTravelBtnY, kTravelBtnW, 28, ">", false, g_travelPage < pages - 1);
+    char pg[16];
+    snprintf(pg, sizeof pg, "%d OF %d", g_travelPage + 1, pages);
+    label(c, pg, kW / 2, kTravelBtnY + 14, middle_center);
+  }
   label(c, "THE HEART IS YOUR PET'S HOME", kW / 2, kH - 16, middle_center);
 }
 
@@ -346,8 +364,16 @@ Command touchTravel(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
   (void)c;
   if (!wasPressed) return {};
   if (headerBackHit(x, y)) { goTo(Screen::Home, v.now); return {}; }
-  for (int i = 0; i < pixel_art::sceneCount() && i < 6; ++i) {
-    const int sx = 12 + (i % 3) * 74, sy = 34 + (i / 3) * 112;
+  const int pages = travelPages();
+  if (pages > 1 && y >= kTravelBtnY && y < kTravelBtnY + 28) {
+    if (inside(x, y, 8, kTravelBtnY, kTravelBtnW, 28) && g_travelPage > 0) --g_travelPage;
+    else if (inside(x, y, kW - 8 - kTravelBtnW, kTravelBtnY, kTravelBtnW, 28) && g_travelPage < pages - 1) ++g_travelPage;
+    return {};
+  }
+  const int first = g_travelPage * kTravelPerPage;
+  for (int i = first; i < pixel_art::sceneCount() && i < first + kTravelPerPage; ++i) {
+    const int k = i - first;
+    const int sx = 12 + (k % 3) * 74, sy = 34 + (k / 3) * 112;
     if (inside(x, y, sx - 4, sy - 4, 66, 104)) {
       goTo(Screen::Home, v.now);
       return {Cmd::ChooseScene, i};

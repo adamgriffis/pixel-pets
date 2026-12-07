@@ -88,6 +88,14 @@ bool hasCall(const char* speciesId) {
   return stat(p, &st) == 0 && st.st_size > 44;
 }
 
+bool isExtinct(const char* speciesId) {
+  if (!speciesId || !speciesId[0]) return false;
+  char p[80];
+  pathFor(p, sizeof p, speciesId, "fossil");
+  struct stat st;
+  return stat(p, &st) == 0;
+}
+
 bool drawPhoto(M5Canvas& c, const char* speciesId, int x, int y) {
   if (!speciesId || !speciesId[0]) return false;
   char p[80];
