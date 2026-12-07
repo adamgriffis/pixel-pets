@@ -21,14 +21,36 @@ static const auto kBoot = std::chrono::steady_clock::now();
 // Seeded from the clock so each visit rolls new names and skins.
 static std::mt19937 g_rng((uint32_t)std::chrono::system_clock::now().time_since_epoch().count());
 
-uint32_t millis() {
-  return (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(
-      std::chrono::steady_clock::now() - kBoot).count();
+// The device clock. On a real pet, millis() only runs while the device is on
+// and someone can see it. In a browser the page keeps running in a background
+// tab, and a phone or laptop that wakes up makes the clock jump forward. The
+// firmware then catches up on all that time at once, so hunger, happiness and
+// energy drain while nobody is playing. This clock stops while the tab is
+// hidden and drops any jump longer than kMaxGapUs, so closed or hidden time
+// counts as "off": the meters stay where they were.
+static constexpr uint64_t kMaxGapUs = 2000000;   // the loop never stalls 2 s on its own
+static uint64_t g_lastRawUs = 0;
+static uint64_t g_pausedUs  = 0;
+
+static bool pageHidden() {
+#ifdef __EMSCRIPTEN__
+  return EM_ASM_INT({ return (typeof document !== 'undefined' && document.hidden) ? 1 : 0; }) != 0;
+#else
+  return false;
+#endif
 }
-uint32_t micros() {
-  return (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(
+
+static uint64_t deviceUs() {
+  const uint64_t raw = (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(
       std::chrono::steady_clock::now() - kBoot).count();
+  const uint64_t gap = raw - g_lastRawUs;
+  if (gap > kMaxGapUs || pageHidden()) g_pausedUs += gap;
+  g_lastRawUs = raw;
+  return raw - g_pausedUs;
 }
+
+uint32_t millis() { return (uint32_t)(deviceUs() / 1000); }
+uint32_t micros() { return (uint32_t)deviceUs(); }
 
 // Every blocking wait in the firmware also has to keep the SDL window alive
 // (repaint + mouse/keyboard events), because on the device the panel and
