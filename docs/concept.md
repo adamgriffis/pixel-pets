@@ -20,11 +20,21 @@ Hardware setup, flash workflow and module-specific gotchas: per-pet guides under
 
 Three values 0..100 replace the single `mood`. Tick every 1 s in [`pet_state.cpp`](../src/pet_state.cpp) → `decayNeeds()`:
 
-| Need | Decay (awake) | Recovery (asleep) |
+| Need | Decay (awake) | Recovery (asleep on screen) |
 |---|---|---|
-| `happiness` | −1 every 5 s | frozen |
-| `energy`    | −1 every 10 s | **+1 every 2 s** (~3.3 min for a full battery) |
-| `fullness`  | −1 every 12 s | frozen |
+| `happiness` | −1 every 36 s (empty in 60 min) | frozen |
+| `energy`    | −1 every 54 s (empty in 90 min) | **+1 every 2 s** (~3.3 min for a full battery) |
+| `fullness`  | −1 every 72 s (empty in 2 h) | frozen |
+
+While the device is off, the needs follow the wall clock (`catchUpNeeds()`, caught up at boot and, in the simulator, after a hidden tab or a Skip button). Day and night use the growth care meter's hours:
+
+| Need | Off, 7 AM to 8 PM | Off, 8 PM to 7 AM |
+|---|---|---|
+| `happiness` | −1 every 6 min (empty in 10 h) | frozen |
+| `fullness`  | −1 every 7.8 min (empty in 13 h) | frozen |
+| `energy`    | −1 every 12 min (empty in 20 h) | +1 every 3 min (full in 5 h) |
+
+The rates live in [`needs_logic.h`](../src/needs_logic.h). Pets never die and can't get sick while off.
 
 `computeMood(needs)` returns the user-visible mood: primarily driven by `happiness`, but below 30 % each of `energy` and `fullness` drag it down linearly — a starving pet is sad no matter how much petting it gets.
 
