@@ -1,5 +1,6 @@
 #include "pixel_internal.h"
 #include "../pets.h"
+#include "../step_goal.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -387,6 +388,62 @@ void animEffects(const View& v, uint32_t now) {
 
 void drawFactCard(M5Canvas& c, uint32_t now);
 
+// ── Step goal ring (top right) ────────────────────────────────────────────
+// Fills clockwise from the top with today's steps toward the parent's goal,
+// and turns gold once the goal is met. Hidden when the goal is off.
+constexpr int kRingR = 13, kRingIn = 8;             // outer / inner radius
+constexpr int kRingCx = kW - 17, kRingCy = kStatusH + 18;
+constexpr uint16_t kGold = lgfx::color565(255, 190, 60);
+float    g_ringShown = -1;      // the fill drawn, eases toward the real value
+uint32_t g_goalFlashUntil = 0;
+
+bool ringShown(const View& v) { return v.stepGoal > 0; }
+
+void drawStepRing(M5Canvas& c, const View& v, uint32_t now) {
+  if (!ringShown(v)) return;
+  const float target = step_goal::permille(v.stepsToday, v.stepGoal) / 1000.0f;
+  if (g_ringShown < 0 || g_ringShown > target) g_ringShown = target;
+  else g_ringShown += (target - g_ringShown) * 0.12f + 0.002f;
+  if (g_ringShown > target) g_ringShown = target;
+  const bool done = step_goal::reached(v.stepsToday, v.stepGoal);
+  const bool flash = (int32_t)(g_goalFlashUntil - now) > 0 && (now / 150) % 2;
+  const uint16_t fill = flash ? kWhite : done ? kGold : kBattery;
+  constexpr float kTwoPi = 6.2831853f;
+  const float outer = (kRingR + 0.5f) * (kRingR + 0.5f), edge = (kRingR + 1.5f) * (kRingR + 1.5f);
+  const float inner = (kRingIn + 0.5f) * (kRingIn + 0.5f), hole = (kRingIn - 0.5f) * (kRingIn - 0.5f);
+  for (int dy = -kRingR - 1; dy <= kRingR + 1; ++dy)
+    for (int dx = -kRingR - 1; dx <= kRingR + 1; ++dx) {
+      const float d2 = (float)(dx * dx + dy * dy);
+      if (d2 > edge) continue;
+      uint16_t col;
+      if (d2 > outer || (d2 < inner && d2 >= hole)) {
+        col = kInk;
+      } else if (d2 < hole) {
+        col = kBar;
+      } else {
+        float a = atan2f((float)dx, (float)-dy);   // 0 at the top, clockwise
+        if (a < 0) a += kTwoPi;
+        col = a / kTwoPi < g_ringShown ? fill : kTrack;
+      }
+      c.drawPixel(kRingCx + dx, kRingCy + dy, col);
+    }
+  icon(c, done ? Icon::Trophy : Icon::Steps, kRingCx - 4, kRingCy - 4, done ? kHeart : kInk);
+}
+
+bool ringHit(const View& v, int x, int y) {
+  const int dx = x - kRingCx, dy = y - kRingCy;
+  return ringShown(v) && dx * dx + dy * dy <= (kRingR + 6) * (kRingR + 6);
+}
+
+void sayStepProgress(const View& v, uint32_t now) {
+  char msg[40];
+  if (step_goal::reached(v.stepsToday, v.stepGoal))
+    snprintf(msg, sizeof msg, "GOAL MET! %lu STEPS", (unsigned long)v.stepsToday);
+  else
+    snprintf(msg, sizeof msg, "%lu OF %lu STEPS", (unsigned long)v.stepsToday, (unsigned long)v.stepGoal);
+  say(msg, now, 3000);
+}
+
 void drawHome(M5Canvas& c, const View& v) {
   const uint32_t now = v.now;
   if (drawNursery(c, v)) { drawNameCard(c, v); return; }
@@ -451,7 +508,8 @@ void drawHome(M5Canvas& c, const View& v) {
 
   statusBar(c, v.timeText, v.battery, v.charging);
   heartMeter(c, 6, kStatusH + 3, heartsFilled(v.needs));
-  timerBadge(c, v, kW - 4, kStatusH + 2);
+  drawStepRing(c, v, now);
+  timerBadge(c, v, ringShown(v) ? kRingCx - kRingR - 5 : kW - 4, kStatusH + 2);
   if ((int32_t)(g_burstUntil - now) > 0) {
     char b[8];
     snprintf(b, sizeof b, "+%d", g_burst);
@@ -524,7 +582,8 @@ void drawHome(M5Canvas& c, const View& v) {
     // Daily walks: progress toward the next treat.
     const int sy = y + 94;
     char st[24];
-    snprintf(st, sizeof st, "STEPS %lu", (unsigned long)v.stepsToday);
+    if (v.stepGoal) snprintf(st, sizeof st, "STEPS %lu/%lu", (unsigned long)v.stepsToday, (unsigned long)v.stepGoal);
+    else snprintf(st, sizeof st, "STEPS %lu", (unsigned long)v.stepsToday);
     c.drawString(st, 8, sy + 1);
     if (v.stepsPerTreat) {
       const int bx = 8, bw = 118;
@@ -680,6 +739,7 @@ Command touchHome(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
     return out;
   }
   if (factShowing(now)) { g_factUntil = now + 200; return out; }
+  if (ringHit(v, x, y)) { sayStepProgress(v, now); return out; }
 
   // Tap on the pet.
   if (g_anim == Anim::None && fabsf(x - g_petX) < 60 && y > kFeet - 128 && y < kFeet + 4) {
@@ -829,6 +889,14 @@ void animate(Anim a, uint32_t now, int item) {
   g_animStart = now;
   g_animItem = item;
   if (a == Anim::Play || a == Anim::Feed || a == Anim::Clean) g_targetX = g_petX;
+}
+
+void celebrateGoal(uint32_t now) {
+  g_goalFlashUntil = now + 2400;
+  burst(Item::Star, kRingCx, kRingCy, 8, now);
+  burst(Item::Heart, (int)g_petX, kFeet - 100, 6, now);
+  g_happyUntil = now + 2000;
+  animate(Anim::Greet, now);
 }
 
 bool busy(uint32_t now) { return g_anim != Anim::None && now - g_animStart < animLength(g_anim); }

@@ -10,6 +10,7 @@
 #include "packs.h"
 #include "pets.h"
 #include "owner.h"
+#include "steps.h"
 
 namespace pets_web {
 namespace {
@@ -119,6 +120,13 @@ void handlePage() {
   h += F(">Easy: one visit a day</option><option value='1'");
   if (st.pace == growth::Pace::Normal) h += F(" selected");
   h += F(">Normal: two visits a day</option></select></label>"
+         "<label>Daily step goal (0 hides the ring)<input type='number' name='sg' min='0' max='");
+  h += step_goal::kMax;
+  h += F("' step='500' value='");
+  h += steps::goal();
+  h += F("'></label><p style='margin:4px 0 0;font-size:14px'>Today so far: ");
+  h += plural(steps::today(), "step", "steps");
+  h += F(". The home screen shows a ring that fills up as your child walks.</p>"
          "<button type='submit'>Save rules</button></form>");
 
   h += F("<h2>Pet passports</h2><p class='noprint'><button type='button' onclick='print()'>Print passports</button></p>");
@@ -173,6 +181,7 @@ void handleSettings() {
   s.pace       = g_web->arg("pace").toInt() == 1 ? growth::Pace::Normal : growth::Pace::Easy;
   pets::setSettings(s);
   if (g_web->hasArg("owner")) owner::setName(g_web->arg("owner").c_str());
+  if (g_web->hasArg("sg")) steps::setGoal(step_goal::clamp(g_web->arg("sg").toInt()));
   backToPets();
 }
 

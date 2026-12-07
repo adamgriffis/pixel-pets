@@ -62,6 +62,7 @@ struct View {
   // Daily walks.
   uint32_t       stepsToday;
   uint16_t       stepsPerTreat;
+  uint32_t       stepGoal;       // parent's daily goal, 0 = off (no ring)
   // Pets: hatching, growing up and the den (pets.h).
   uint8_t        petStage;       // growth::Stage; kNoPet when the device has none
   int            petScaleQ;      // home-screen size in quarters (8 = 2x)
@@ -115,6 +116,8 @@ void    say(const char* text, uint32_t now, uint32_t ms = 2500);
 // `item` is a pixel_art::Item for Feed / Play / Gather.
 void    animate(Anim a, uint32_t now, int item = 0);
 bool    busy(uint32_t now);      // an animation is running
+// Stars from the step ring and a happy hop: today's step goal was reached.
+void    celebrateGoal(uint32_t now);
 // A card the pet "tells" over the home scene; a tap closes it.
 void    showFact(const char* title, const char* text, uint32_t now);
 bool    factShowing(uint32_t now);

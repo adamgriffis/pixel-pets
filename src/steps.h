@@ -2,6 +2,7 @@
 // Pocket step counter on the IMU. Device-wide: one count per day, kept in
 // NVS ("pixel"/"stp", day in "sdy").
 #include <stdint.h>
+#include "step_goal.h"
 
 namespace steps {
 
@@ -13,5 +14,11 @@ uint16_t feed(float ax, float ay, float az, uint32_t now);
 void     setDay(int32_t dayId);
 uint32_t today();
 void     save();
+// Adds steps without the IMU (the simulator's Walk button). Returns `n`.
+uint16_t add(uint16_t n);
+
+// Parent's daily goal (step_goal.h). 0 = off. Kept in NVS "pixel"/"sgl".
+uint32_t goal();
+void     setGoal(uint32_t g);
 
 }  // namespace steps

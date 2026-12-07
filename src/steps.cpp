@@ -7,6 +7,7 @@ namespace steps {
 namespace {
 
 uint32_t g_today = 0, g_saved = 0;
+uint32_t g_goal = step_goal::kDefault;
 int32_t  g_day = -1;
 
 float    g_smooth = 1.0f;
@@ -28,6 +29,7 @@ void begin() {
   if (p.begin("pixel", true)) {
     g_today = p.getUInt("stp", 0);
     g_day   = p.getInt("sdy", -1);
+    g_goal  = step_goal::clamp(p.getUInt("sgl", step_goal::kDefault));
     p.end();
   }
   g_saved = g_today;
@@ -54,6 +56,23 @@ void setDay(int32_t dayId) {
 }
 
 uint32_t today() { return g_today; }
+
+uint16_t add(uint16_t n) {
+  g_today += n;
+  if (g_today - g_saved >= 100) save();
+  return n;
+}
+
+uint32_t goal() { return g_goal; }
+
+void setGoal(uint32_t g) {
+  g_goal = step_goal::clamp(g);
+  Preferences p;
+  if (p.begin("pixel", false)) {
+    p.putUInt("sgl", g_goal);
+    p.end();
+  }
+}
 
 uint16_t feed(float ax, float ay, float az, uint32_t now) {
   const float mag = sqrtf(ax * ax + ay * ay + az * az);

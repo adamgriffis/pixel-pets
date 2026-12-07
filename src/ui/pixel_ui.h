@@ -36,7 +36,7 @@ int  textWidth(M5Canvas& c, const char* s, bool bold = false);
 enum class Icon : uint8_t {
   Heart, Menu, Info, Feed, Play, Clean, Sleep, Medicine,
   Games, Travel, Friends, Timer, Settings, Back,
-  Basket, Music, Trophy, Camera,
+  Basket, Music, Trophy, Camera, Steps,
 };
 void icon(M5Canvas& c, Icon which, int x, int y, uint16_t col, int scale = 1);
 constexpr int kIconSize = 9;   // icons are 9x9 at 1x

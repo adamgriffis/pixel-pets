@@ -157,19 +157,33 @@ constexpr uint16_t kStepsPerTreat = 500;
 static void incrementInventory(ForageItem t);
 static void changeHappiness(int delta, uint32_t now);
 
-// Each full kStepsPerTreat of today's walking earns a berry.
+// Each full kStepsPerTreat of today's walking earns a berry. Reaching the
+// parent's daily goal (step_goal.h) gets its own cheer.
 static void onStepsCounted(uint16_t added, uint32_t now) {
   if (!added) return;
   const uint32_t total = steps::today();
-  if (total / kStepsPerTreat == (total - added) / kStepsPerTreat) return;
-  incrementInventory(ForageItem::Berry);
+  const bool treat = total / kStepsPerTreat != (total - added) / kStepsPerTreat;
+  const bool goal  = step_goal::justReached(total, added, steps::goal());
+  if (!treat && !goal) return;
+  if (treat) incrementInventory(ForageItem::Berry);
   changeHappiness(+5, now);
   char msg[40];
-  snprintf(msg, sizeof msg, "%lu STEPS! A TREAT!", (unsigned long)(total / kStepsPerTreat * kStepsPerTreat));
-  pixel_app::say(msg, now, 4000);
-  pixel_app::animate(pixel_app::Anim::Greet, now);
+  if (goal) {
+    snprintf(msg, sizeof msg, "GOAL! %lu STEPS TODAY!", (unsigned long)steps::goal());
+    pixel_app::say(msg, now, 5000);
+    pixel_app::celebrateGoal(now);
+  } else {
+    snprintf(msg, sizeof msg, "%lu STEPS! A TREAT!", (unsigned long)(total / kStepsPerTreat * kStepsPerTreat));
+    pixel_app::say(msg, now, 4000);
+    pixel_app::animate(pixel_app::Anim::Greet, now);
+  }
   steps::save();
 }
+
+#ifdef TARGET_SIM
+// The simulator page's "Walk" button: steps without an IMU.
+void simWalk(uint16_t n) { onStepsCounted(steps::add(n), millis()); }
+#endif
 #endif
 
 static int updateMotion(uint32_t now) {
@@ -4769,6 +4783,7 @@ static pixel_app::View pixelView(uint32_t now) {
 #endif
   v.stepsToday    = steps::today();
   v.stepsPerTreat = kStepsPerTreat;
+  v.stepGoal      = steps::goal();
   // Pets.
   static char speciesName[33];
   const pets::Pet* p = pets::active();
