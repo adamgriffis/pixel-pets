@@ -1,5 +1,7 @@
 #include "pixel_internal.h"
 #include "../pets.h"
+#include "../step_goal.h"
+#include "../games_logic.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -62,6 +64,7 @@ int16_t  g_lastPiles[8];
 uint8_t  g_lastPileCount = 0;
 
 uint32_t g_nextZzzMs = 0, g_nextBubbleMs = 0;
+int      g_hatArt = -1;   // while drawing the home pet: the hat it wears
 int      g_scaleQ = kPetScale * 4;   // the pet's size for its stage
 
 // ── Particles ─────────────────────────────────────────────────────────────
@@ -222,13 +225,15 @@ void drawHomePet(M5Canvas& c, const View& v, uint32_t now) {
   switch (g_anim) {
     case Anim::Feed: {
       const float in = easeOut(t / 350.0f), out = clamp01(((int)t - 2400) / 300.0f);
-      const int bx = (int)(kW + 24 - (kW + 24 - (x + 50)) * in + out * 120);
+      // The pets face the viewer, so the bowl stops centred in front of the
+      // pet's feet (drawn after the pet), where its mouth comes down to eat.
+      const int bx = (int)(kW + 24 - (kW + 24 - x) * in + out * 120);
       st = (t > 350 && t < 2300) ? PetState::Eating : PetState::Happy;
       if (st == PetState::Eating && !packs::hasState(PetState::Eating)) feet += (t / 180) % 2 ? 2 : 0;
       drawPetAtQ(c, x, feet, st, now, g_scaleQ, flip);
       const bool full = t < 2100;
-      pixel_art::drawItem(c, full ? Item::BowlFull : Item::BowlEmpty, bx, kFeet - 10, 2);
-      if (t < 1500) pixel_art::drawItem(c, (Item)g_animItem, bx, kFeet - 24 + (t < 350 ? 0 : (int)((t / 180) % 2)), 1);
+      pixel_art::drawItem(c, full ? Item::BowlFull : Item::BowlEmpty, bx, kFeet - 6, 2);
+      if (t < 1500) pixel_art::drawItem(c, (Item)g_animItem, bx, kFeet - 20 + (t < 350 ? 0 : (int)((t / 180) % 2)), 1);
       return;
     }
     case Anim::Play: {
@@ -387,6 +392,87 @@ void animEffects(const View& v, uint32_t now) {
 
 void drawFactCard(M5Canvas& c, uint32_t now);
 
+// ── Step goal ring (top right) ────────────────────────────────────────────
+// Fills clockwise from the top with today's steps toward the parent's goal,
+// and turns gold once the goal is met. Hidden when the goal is off.
+constexpr int kRingR = 13, kRingIn = 8;             // outer / inner radius
+constexpr int kRingCx = kW - 17, kRingCy = kStatusH + 18;
+constexpr uint16_t kGold = lgfx::color565(255, 190, 60);
+float    g_ringShown = -1;      // the fill drawn, eases toward the real value
+uint32_t g_goalFlashUntil = 0;
+
+bool ringShown(const View& v) { return v.stepGoal > 0; }
+
+void drawStepRing(M5Canvas& c, const View& v, uint32_t now) {
+  if (!ringShown(v)) return;
+  const float target = step_goal::permille(v.stepsToday, v.stepGoal) / 1000.0f;
+  if (g_ringShown < 0 || g_ringShown > target) g_ringShown = target;
+  else g_ringShown += (target - g_ringShown) * 0.12f + 0.002f;
+  if (g_ringShown > target) g_ringShown = target;
+  const bool done = step_goal::reached(v.stepsToday, v.stepGoal);
+  const bool flash = (int32_t)(g_goalFlashUntil - now) > 0 && (now / 150) % 2;
+  const uint16_t fill = flash ? kWhite : done ? kGold : kBattery;
+  constexpr float kTwoPi = 6.2831853f;
+  const float outer = (kRingR + 0.5f) * (kRingR + 0.5f), edge = (kRingR + 1.5f) * (kRingR + 1.5f);
+  const float inner = (kRingIn + 0.5f) * (kRingIn + 0.5f), hole = (kRingIn - 0.5f) * (kRingIn - 0.5f);
+  for (int dy = -kRingR - 1; dy <= kRingR + 1; ++dy)
+    for (int dx = -kRingR - 1; dx <= kRingR + 1; ++dx) {
+      const float d2 = (float)(dx * dx + dy * dy);
+      if (d2 > edge) continue;
+      uint16_t col;
+      if (d2 > outer || (d2 < inner && d2 >= hole)) {
+        col = kInk;
+      } else if (d2 < hole) {
+        col = kBar;
+      } else {
+        float a = atan2f((float)dx, (float)-dy);   // 0 at the top, clockwise
+        if (a < 0) a += kTwoPi;
+        col = a / kTwoPi < g_ringShown ? fill : kTrack;
+      }
+      c.drawPixel(kRingCx + dx, kRingCy + dy, col);
+    }
+  icon(c, done ? Icon::Trophy : Icon::Steps, kRingCx - 4, kRingCy - 4, done ? kHeart : kInk);
+  if (v.stepStreak >= 2) {
+    char s[12];
+    snprintf(s, sizeof s, "%u DAYS", (unsigned)v.stepStreak);
+    setFont(c);
+    shadowText(c, s, kRingCx + kRingR + 1, kRingCy + kRingR + 4, kWhite, kInk, top_right);
+  }
+}
+
+// "New note" envelope under the heart meter while a parent's note is unread.
+constexpr int kNoteX = 6, kNoteY = kStatusH + kMeterH + 8, kNoteW = 96, kNoteH = 18;
+bool noteShown(const View& v) { return v.noteUnread && v.note && v.note[0]; }
+void drawNoteBadge(M5Canvas& c, const View& v, uint32_t now) {
+  if (!noteShown(v) || factShowing(now)) return;
+  const int bob = (now / 400) % 2;
+  c.fillRect(kNoteX + 2, kNoteY + 2 + bob, kNoteW, kNoteH, kInk);
+  c.fillRect(kNoteX, kNoteY + bob, kNoteW, kNoteH, kWhite);
+  c.drawRect(kNoteX, kNoteY + bob, kNoteW, kNoteH, kInk);
+  // Envelope: a box with a V flap.
+  const int ex = kNoteX + 4, ey = kNoteY + 4 + bob;
+  c.drawRect(ex, ey, 14, 10, kHeart);
+  for (int i = 0; i < 7; ++i) { c.drawPixel(ex + i, ey + i / 2 + 1, kHeart); c.drawPixel(ex + 13 - i, ey + i / 2 + 1, kHeart); }
+  setFont(c, true);
+  c.setTextDatum(middle_left);
+  c.setTextColor(kInk);
+  c.drawString("NEW NOTE!", ex + 18, kNoteY + kNoteH / 2 + bob + 1);
+}
+
+bool ringHit(const View& v, int x, int y) {
+  const int dx = x - kRingCx, dy = y - kRingCy;
+  return ringShown(v) && dx * dx + dy * dy <= (kRingR + 6) * (kRingR + 6);
+}
+
+void sayStepProgress(const View& v, uint32_t now) {
+  char msg[40];
+  if (step_goal::reached(v.stepsToday, v.stepGoal))
+    snprintf(msg, sizeof msg, "GOAL MET! %lu STEPS", (unsigned long)v.stepsToday);
+  else
+    snprintf(msg, sizeof msg, "%lu OF %lu STEPS", (unsigned long)v.stepsToday, (unsigned long)v.stepGoal);
+  say(msg, now, 3000);
+}
+
 void drawHome(M5Canvas& c, const View& v) {
   const uint32_t now = v.now;
   if (drawNursery(c, v)) { drawNameCard(c, v); return; }
@@ -423,8 +509,12 @@ void drawHome(M5Canvas& c, const View& v) {
   g_lastPileCount = v.pileCount < 8 ? v.pileCount : 8;
   if (v.pileX) memcpy(g_lastPiles, v.pileX, g_lastPileCount * sizeof(int16_t));
 
+  if (scene == sceneFor(v) && v.toy >= 0 && v.toy < games::kShopCount)
+    pixel_art::drawItem(c, (Item)games::kShop[v.toy].art, g_petX < kW / 2 ? kW - 34 : 34, kFeet - 12, 2);
   animEffects(v, now);
+  g_hatArt = v.hat >= 0 && v.hat < games::kShopCount ? games::kShop[v.hat].art : -1;
   drawHomePet(c, v, now);
+  g_hatArt = -1;
   drawGiftArrival(c, v, (int)g_petX, kFeet);
   {
     static uint32_t lastGift = 0;
@@ -451,7 +541,9 @@ void drawHome(M5Canvas& c, const View& v) {
 
   statusBar(c, v.timeText, v.battery, v.charging);
   heartMeter(c, 6, kStatusH + 3, heartsFilled(v.needs));
-  timerBadge(c, v, kW - 4, kStatusH + 2);
+  drawStepRing(c, v, now);
+  drawNoteBadge(c, v, now);
+  timerBadge(c, v, ringShown(v) ? kRingCx - kRingR - 5 : kW - 4, kStatusH + 2);
   if ((int32_t)(g_burstUntil - now) > 0) {
     char b[8];
     snprintf(b, sizeof b, "+%d", g_burst);
@@ -521,10 +613,12 @@ void drawHome(M5Canvas& c, const View& v) {
     snprintf(n, sizeof n, "X%u", (unsigned)v.apples);  c.drawString(n, 26, iy + 5);
     snprintf(n, sizeof n, "X%u", (unsigned)v.berries); c.drawString(n, 86, iy + 5);
     snprintf(n, sizeof n, "X%u", (unsigned)v.fish);    c.drawString(n, 146, iy + 5);
+    coinBadge(c, v.coins, kW - 8, iy + 2);
     // Daily walks: progress toward the next treat.
     const int sy = y + 94;
     char st[24];
-    snprintf(st, sizeof st, "STEPS %lu", (unsigned long)v.stepsToday);
+    if (v.stepGoal) snprintf(st, sizeof st, "STEPS %lu/%lu", (unsigned long)v.stepsToday, (unsigned long)v.stepGoal);
+    else snprintf(st, sizeof st, "STEPS %lu", (unsigned long)v.stepsToday);
     c.drawString(st, 8, sy + 1);
     if (v.stepsPerTreat) {
       const int bx = 8, bw = 118;
@@ -658,7 +752,7 @@ Command touchHome(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
         animate(Anim::Refuse, now);
       } else {
         switch (hit) {
-          case 0: out.cmd = Cmd::GameStart; gameReset(now); goTo(Screen::Game, now); break;
+          case 0: goTo(Screen::GameMenu, now); break;
           case 1: out.cmd = Cmd::FriendsStart; goTo(Screen::Friends, now); break;
           case 2: out.cmd = Cmd::CameraOpen; goTo(Screen::Camera, now); break;
           case 3: goTo(Screen::Timer, now); break;
@@ -680,6 +774,12 @@ Command touchHome(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
     return out;
   }
   if (factShowing(now)) { g_factUntil = now + 200; return out; }
+  if (ringHit(v, x, y)) { sayStepProgress(v, now); return out; }
+  if (noteShown(v) && inside(x, y, kNoteX, kNoteY, kNoteW, kNoteH + 2)) {
+    showFact("A NOTE FROM HOME", v.note, now);
+    out.cmd = Cmd::NoteRead;
+    return out;
+  }
 
   // Tap on the pet.
   if (g_anim == Anim::None && fabsf(x - g_petX) < 60 && y > kFeet - 128 && y < kFeet + 4) {
@@ -743,7 +843,13 @@ void drawParticles(M5Canvas& c, uint32_t now) {
 
 void drawPetAtQ(M5Canvas& c, int x, int feet, PetState st, uint32_t now, int scaleQ, bool flip) {
   const int cy = feet - (32 - 2) * scaleQ / 4;
-  if (packs::hasActivePet()) packs::drawActiveQ(c, x, cy, st, now, scaleQ, flip);
+  if (!packs::hasActivePet()) return;
+  packs::drawActiveQ(c, x, cy, st, now, scaleQ, flip);
+  int dx, dy;
+  if (g_hatArt >= 0 && packs::headTop(st, now, scaleQ, flip, dx, dy)) {
+    const int hs = scaleQ >= 8 ? 2 : 1;
+    pixel_art::drawHat(c, g_hatArt, x + dx, cy + dy + 2 * hs, hs);   // sits 2 px into the fur
+  }
 }
 
 void drawPetAt(M5Canvas& c, int x, int feet, PetState st, uint32_t now, int scale, bool flip) {
@@ -831,10 +937,27 @@ void animate(Anim a, uint32_t now, int item) {
   if (a == Anim::Play || a == Anim::Feed || a == Anim::Clean) g_targetX = g_petX;
 }
 
+void showReminder(const char* text, uint32_t now) {
+  showFact("REMINDER", text, now);
+  animate(Anim::Greet, now);
+}
+
+void celebrateGoal(uint32_t now) {
+  g_goalFlashUntil = now + 2400;
+  burst(Item::Star, kRingCx, kRingCy, 8, now);
+  burst(Item::Heart, (int)g_petX, kFeet - 100, 6, now);
+  g_happyUntil = now + 2000;
+  animate(Anim::Greet, now);
+}
+
 bool busy(uint32_t now) { return g_anim != Anim::None && now - g_animStart < animLength(g_anim); }
 
 void draw(M5Canvas& c, const View& v) {
-  if (v.bedtime && g_screen != Screen::Home) { g_screen = Screen::Home; g_wiping = false; }
+  if (v.bedtime && g_screen != Screen::Home) {
+    if (g_screen == Screen::MiniGame) miniLeave();
+    g_screen = Screen::Home;
+    g_wiping = false;
+  }
   switch (g_screen) {
     case Screen::Home:     drawHome(c, v); break;
     case Screen::Game:     drawGame(c, v); break;
@@ -847,6 +970,9 @@ void draw(M5Canvas& c, const View& v) {
     case Screen::Camera:   drawCamera(c, v); break;
     case Screen::Gallery:  drawGallery(c, v); break;
     case Screen::Timer:    drawTimer(c, v); break;
+    case Screen::GameMenu: drawGameMenu(c, v); break;
+    case Screen::MiniGame: drawMiniGame(c, v); break;
+    case Screen::Shop:     drawShop(c, v); break;
   }
   // A friends session that ended (both done, timeout, no friend) returns home.
   static uint32_t friendsClosedMs = 0;
@@ -885,6 +1011,9 @@ Command touch(M5Canvas& c, const View& v, int x, int y, bool wasPressed, bool pr
     case Screen::Camera:   return touchCamera(c, v, x, y, wasPressed);
     case Screen::Gallery:  return touchGallery(c, v, x, y, wasPressed);
     case Screen::Timer:    return touchTimer(c, v, x, y, wasPressed);
+    case Screen::GameMenu: return touchGameMenu(c, v, x, y, wasPressed);
+    case Screen::MiniGame: return touchMiniGame(c, v, x, y, wasPressed, pressed);
+    case Screen::Shop:     return touchShop(c, v, x, y, wasPressed);
   }
   return {};
 }

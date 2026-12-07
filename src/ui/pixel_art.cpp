@@ -362,6 +362,54 @@ void drawItem(M5Canvas& c, Item it, int cx, int cy, int scale) {
   }
 }
 
+// ── Hats (/fs/hats.pxit, 24x24, brim on the bottom row) ────────────────────
+namespace {
+struct HatAtlas {
+  bool     tried = false;
+  uint8_t  size = 0, count = 0;
+  uint16_t pal[256] = {};
+  uint8_t* px = nullptr;
+} g_hats;
+
+void loadHats() {
+  g_hats.tried = true;
+  String path = String(kStorageRoot) + "/hats.pxit";
+  FILE* f = fopen(path.c_str(), "rb");
+  if (!f) return;
+  uint8_t h[8];
+  char names[16][16];
+  uint8_t raw[512];
+  bool ok = fread(h, 1, 8, f) == 8 && memcmp(h, "PXIT", 4) == 0 && h[4] == 1 &&
+            h[5] >= 8 && h[5] <= 32 && h[6] > 0 && h[6] <= 16 && h[7] > 0 &&
+            fread(names, 16, h[6], f) == h[6] && fread(raw, 1, 2u * h[7], f) == 2u * h[7];
+  const size_t n = ok ? (size_t)h[6] * h[5] * h[5] : 0;
+  uint8_t* px = ok ? (uint8_t*)allocBig(n) : nullptr;
+  ok = px && fread(px, 1, n, f) == n;
+  fclose(f);
+  if (!ok) { free(px); return; }
+  for (int i = 0; i < h[7]; ++i) g_hats.pal[i + 1] = (uint16_t)(raw[2 * i] | (raw[2 * i + 1] << 8));
+  g_hats.px = px;
+  g_hats.size = h[5];
+  g_hats.count = h[6];
+}
+}  // namespace
+
+void drawHat(M5Canvas& c, int hat, int cx, int bottom, int scale) {
+  if (!g_hats.tried) loadHats();
+  if (!g_hats.px || hat < 0 || hat >= g_hats.count) return;
+  const int n = g_hats.size;
+  const uint8_t* px = g_hats.px + (size_t)hat * n * n;
+  const int x0 = cx - n * scale / 2, y0 = bottom - n * scale;
+  for (int y = 0; y < n; ++y)
+    for (int x = 0; x < n;) {
+      const uint8_t idx = px[y * n + x];
+      int run = 1;
+      while (x + run < n && px[y * n + x + run] == idx) ++run;
+      if (idx) c.fillRect(x0 + x * scale, y0 + y * scale, run * scale, scale, g_hats.pal[idx]);
+      x += run;
+    }
+}
+
 // ── Camera face filter ──────────────────────────────────────────────────────
 namespace {
 

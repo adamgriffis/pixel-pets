@@ -10,6 +10,10 @@
 #include "packs.h"
 #include "pets.h"
 #include "owner.h"
+#include "steps.h"
+#include "notes.h"
+#include "wallet.h"
+#include "games_logic.h"
 
 namespace pets_web {
 namespace {
@@ -119,7 +123,92 @@ void handlePage() {
   h += F(">Easy: one visit a day</option><option value='1'");
   if (st.pace == growth::Pace::Normal) h += F(" selected");
   h += F(">Normal: two visits a day</option></select></label>"
+         "<label>Daily step goal (0 hides the ring)<input type='number' name='sg' min='0' max='");
+  h += step_goal::kMax;
+  h += F("' step='500' value='");
+  h += steps::goal();
+  h += F("'></label><p style='margin:4px 0 0;font-size:14px'>Today so far: ");
+  h += plural(steps::today(), "step", "steps");
+  h += F(". The home screen shows a ring that fills up as your child walks.</p>"
          "<button type='submit'>Save rules</button></form>");
+
+  // Steps: the last 7 days as bars, today on the right, and the streak.
+  {
+    const uint32_t goal = steps::goal();
+    uint32_t vals[7];
+    vals[6] = steps::today();
+    for (int i = 0; i < 6; ++i) vals[5 - i] = steps::history(i);
+    uint32_t top = goal ? goal : 1;
+    for (uint32_t v : vals) if (v != games::kNoRecord && v > top) top = v;
+    h += F("<form><h2 style='margin:0'>Steps this week</h2><div style='display:flex;gap:6px;align-items:flex-end;"
+           "height:120px;margin-top:10px;position:relative'>");
+    static const char* const kDays[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    const uint32_t ln = pets::localNow();
+    const int todayWd = ln ? (int)((ln / 86400u + 4) % 7) : -1;
+    for (int k = 0; k < 7; ++k) {
+      const uint32_t v = vals[k];
+      const bool none = v == games::kNoRecord;
+      const bool hit = k == 6 ? step_goal::reached(v, goal) : steps::met(5 - k);
+      const int pct = none ? 0 : (int)((uint64_t)v * 100 / top);
+      h += F("<div style='flex:1;text-align:center;font-size:11px'><div title='");
+      h += none ? String("no record") : String(v);
+      h += F("' style='height:"); h += pct; h += F("px;background:");
+      h += hit ? F("#ffbe3c") : F("#78e678");
+      h += F(";border-radius:3px 3px 0 0'></div>");
+      h += todayWd < 0 ? String(k == 6 ? "Today" : "") : String(k == 6 ? "Today" : kDays[(todayWd + k + 1) % 7]);
+      h += F("</div>");
+    }
+    h += F("</div><p style='margin:8px 0 0;font-size:14px'>Gold bars met the goal. Streak: ");
+    h += plural(steps::streak(), "day", "days");
+    h += F(" in a row (best ");
+    h += plural(steps::bestStreak(), "day", "days");
+    h += F(").</p></form>");
+  }
+
+  // A note the pet shows once, and daily reminders.
+  h += F("<form method='POST' action='/pets/note'><h2 style='margin:0'>Note for your child</h2>"
+         "<label>The pet shows it on the home screen until it is tapped"
+         "<input name='note' maxlength='63' value='");
+  h += esc(notes::note());
+  h += F("'></label><p style='margin:4px 0 0;font-size:14px'>");
+  h += notes::note()[0] ? (notes::noteUnread() ? F("Not read yet.") : F("Read.")) : F("No note.");
+  h += F(" Leave it empty to clear it.</p><button type='submit'>Send note</button></form>");
+
+  h += F("<form method='POST' action='/pets/chores'><h2 style='margin:0'>Reminders</h2>"
+         "<p style='margin:4px 0;font-size:14px'>The pet shows a reminder at this time on the days you tick "
+         "(or up to 30 minutes later, if the device was asleep). Leave the text empty to turn one off.</p>");
+  static const char* const kDayLetters[7] = {"S", "M", "T", "W", "T", "F", "S"};
+  for (int i = 0; i < notes::kMaxChores; ++i) {
+    const notes::Chore& ch = notes::chore(i);
+    char t[8];
+    snprintf(t, sizeof t, "%02u:%02u", (unsigned)(ch.minute / 60), (unsigned)(ch.minute % 60));
+    h += F("<div style='display:flex;gap:6px;margin-top:8px'><input type='time' name='t"); h += i;
+    h += F("' value='"); h += t; h += F("' style='width:7em'><input name='x"); h += i;
+    h += F("' maxlength='24' placeholder='Brush teeth' value='"); h += esc(ch.text); h += F("'></div><div>");
+    for (int d = 0; d < 7; ++d) {
+      h += F("<label style='display:inline;margin-right:6px'><input type='checkbox' style='width:auto' name='d");
+      h += i; h += d; h += '\''; if (ch.days & (1u << d)) h += F(" checked"); h += '>'; h += kDayLetters[d];
+      h += F("</label>");
+    }
+    h += F("</div>");
+  }
+  h += F("<button type='submit'>Save reminders</button></form>");
+
+  // Coins from games and what was bought.
+  h += F("<form><h2 style='margin:0'>Coins and shop</h2><p style='margin:4px 0 0;font-size:14px'>");
+  h += plural(wallet::coins(), "coin", "coins");
+  h += F(" saved. Bought: ");
+  bool any = false;
+  for (int i = 0; i < games::kShopCount; ++i) {
+    if (!wallet::owns(i)) continue;
+    if (any) h += F(", ");
+    any = true;
+    String n = games::kShop[i].name;
+    n.toLowerCase();
+    h += n;
+  }
+  if (!any) h += F("nothing yet");
+  h += F(".</p></form>");
 
   h += F("<h2>Pet passports</h2><p class='noprint'><button type='button' onclick='print()'>Print passports</button></p>");
   if (pets::count() == 0) h += F("<p>No pets yet. Your child can adopt an egg on the device.</p>");
@@ -166,6 +255,27 @@ void handlePage() {
   g_web->send(200, "text/html; charset=utf-8", h);
 }
 
+void handleNote() {
+  notes::setNote(g_web->arg("note").c_str());
+  backToPets();
+}
+
+void handleChores() {
+  for (int i = 0; i < notes::kMaxChores; ++i) {
+    notes::Chore ch;
+    const String t = g_web->arg(String("t") + i);
+    const int hh = t.substring(0, 2).toInt(), mm = t.length() >= 5 ? t.substring(3, 5).toInt() : 0;
+    ch.minute = (uint16_t)((hh < 0 ? 0 : hh > 23 ? 23 : hh) * 60 + (mm < 0 ? 0 : mm > 59 ? 59 : mm));
+    ch.days = 0;
+    for (int d = 0; d < 7; ++d)
+      if (g_web->hasArg(String("d") + i + d)) ch.days |= (uint8_t)(1u << d);
+    snprintf(ch.text, sizeof ch.text, "%s", g_web->arg(String("x") + i).c_str());
+    if (!ch.days) ch.days = 0x7F;   // no days ticked: every day
+    notes::setChore(i, ch);
+  }
+  backToPets();
+}
+
 void handleSettings() {
   pets::Settings s = pets::settings();
   s.maxGrowing = (uint8_t)g_web->arg("mg").toInt();
@@ -173,6 +283,7 @@ void handleSettings() {
   s.pace       = g_web->arg("pace").toInt() == 1 ? growth::Pace::Normal : growth::Pace::Easy;
   pets::setSettings(s);
   if (g_web->hasArg("owner")) owner::setName(g_web->arg("owner").c_str());
+  if (g_web->hasArg("sg")) steps::setGoal(step_goal::clamp(g_web->arg("sg").toInt()));
   backToPets();
 }
 
@@ -217,6 +328,8 @@ void registerRoutes(WebServer& web) {
   g_web = &web;
   web.on("/pets", HTTP_GET, handlePage);
   web.on("/pets/settings", HTTP_POST, handleSettings);
+  web.on("/pets/note", HTTP_POST, handleNote);
+  web.on("/pets/chores", HTTP_POST, handleChores);
   web.on("/pets/rename", HTTP_POST, handleRename);
   web.on("/pets/release", HTTP_POST, handleRelease);
   web.on("/pets/sprite", HTTP_GET, handleSprite);

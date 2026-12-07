@@ -7,7 +7,8 @@
 
 namespace pixel_app {
 
-enum class Screen : uint8_t { Home, Game, Settings, Pets, Travel, Friends, Camera, Gallery, Timer, Adopt, Album };
+enum class Screen : uint8_t { Home, Game, Settings, Pets, Travel, Friends, Camera, Gallery, Timer, Adopt, Album,
+                              GameMenu, MiniGame, Shop };
 
 void   goTo(Screen s, uint32_t now);      // with a pixel-wipe transition
 Screen current();
@@ -70,6 +71,19 @@ void    drawPets(M5Canvas& c, const View& v);
 Command touchPets(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
 void    drawTravel(M5Canvas& c, const View& v);
 Command touchTravel(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
+
+// pixel_games.cpp: the games picker and the mini-games (games_logic.h).
+void    drawGameMenu(M5Canvas& c, const View& v);
+Command touchGameMenu(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
+void    drawMiniGame(M5Canvas& c, const View& v);
+Command touchMiniGame(M5Canvas& c, const View& v, int x, int y, bool wasPressed, bool pressed);
+void    miniLeave();                     // closes the tug radio when leaving
+// pixel_shop.cpp: the coin shop.
+void    shopReset();
+void    drawShop(M5Canvas& c, const View& v);
+Command touchShop(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
+// Coin count, right-aligned at (right, y): coin icon then the number.
+void    coinBadge(M5Canvas& c, uint32_t coins, int right, int y);
 
 // pixel_social.cpp: friends, camera + gallery, timer, alarm overlay.
 void    drawFriends(M5Canvas& c, const View& v);

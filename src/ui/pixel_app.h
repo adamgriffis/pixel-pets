@@ -62,6 +62,19 @@ struct View {
   // Daily walks.
   uint32_t       stepsToday;
   uint16_t       stepsPerTreat;
+  uint32_t       stepGoal;       // parent's daily goal, 0 = off (no ring)
+  uint16_t       stepStreak;     // days in a row the goal was met
+  // Coins and the shop (wallet.h).
+  uint32_t       coins;
+  uint32_t       ownedMask;      // bit i = games::kShop[i] is owned
+  int8_t         hat, toy;       // shop index worn / out on the floor, -1 none
+  // Motion, for the tilt and shake games. Gravity in g along the screen's
+  // x (right) and y (down); accelMag is the raw acceleration size in g.
+  bool           hasImu;
+  float          tiltX, tiltY, accelMag;
+  // Notes from a parent (notes.h): shown until the kid taps the card.
+  const char*    note;
+  bool           noteUnread;
   // Pets: hatching, growing up and the den (pets.h).
   uint8_t        petStage;       // growth::Stage; kNoPet when the device has none
   int            petScaleQ;      // home-screen size in quarters (8 = 2x)
@@ -102,8 +115,14 @@ enum class Cmd : uint8_t {
   Release,                       // arg: roster index, back to the wild
   AlbumOpen,                     // arg: pack index, a card was opened
   AlbumCall,                     // arg: pack index, play its real call
+  ShopBuy,                       // arg: games::kShop index
+  ShopWear,                      // arg: hat shop index, -1 = take it off
+  ShopToy,                       // arg: toy shop index, -1 = put it away
+  NoteRead,                      // the kid tapped the parent's note
 };
-struct Command { Cmd cmd = Cmd::None; int arg = 0; };
+// GameEnd: arg = score (-1 abandoned), arg2 = games::Id.
+// GameStart: arg = games::Id.
+struct Command { Cmd cmd = Cmd::None; int arg = 0; int arg2 = 0; };
 
 enum class Anim : uint8_t { None, Feed, Play, Clean, Tickle, Greet, Gather, Wake, Refuse, Hatch, GrowUp, Warm };
 
@@ -115,6 +134,10 @@ void    say(const char* text, uint32_t now, uint32_t ms = 2500);
 // `item` is a pixel_art::Item for Feed / Play / Gather.
 void    animate(Anim a, uint32_t now, int item = 0);
 bool    busy(uint32_t now);      // an animation is running
+// Stars from the step ring and a happy hop: today's step goal was reached.
+void    celebrateGoal(uint32_t now);
+// A reminder card from a parent's chore list ("BRUSH TEETH").
+void    showReminder(const char* text, uint32_t now);
 // A card the pet "tells" over the home scene; a tap closes it.
 void    showFact(const char* title, const char* text, uint32_t now);
 bool    factShowing(uint32_t now);

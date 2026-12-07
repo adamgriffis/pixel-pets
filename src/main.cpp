@@ -31,6 +31,9 @@
 #include "packs.h"
 #include "animals.h"
 #include "steps.h"
+#include "wallet.h"
+#include "notes.h"
+#include "games_logic.h"
 #include <Preferences.h>
 #if TARGET_HAS_CAMERA
 #include <esp_heap_caps.h>
@@ -157,19 +160,33 @@ constexpr uint16_t kStepsPerTreat = 500;
 static void incrementInventory(ForageItem t);
 static void changeHappiness(int delta, uint32_t now);
 
-// Each full kStepsPerTreat of today's walking earns a berry.
+// Each full kStepsPerTreat of today's walking earns a berry. Reaching the
+// parent's daily goal (step_goal.h) gets its own cheer.
 static void onStepsCounted(uint16_t added, uint32_t now) {
   if (!added) return;
   const uint32_t total = steps::today();
-  if (total / kStepsPerTreat == (total - added) / kStepsPerTreat) return;
-  incrementInventory(ForageItem::Berry);
+  const bool treat = total / kStepsPerTreat != (total - added) / kStepsPerTreat;
+  const bool goal  = step_goal::justReached(total, added, steps::goal());
+  if (!treat && !goal) return;
+  if (treat) incrementInventory(ForageItem::Berry);
   changeHappiness(+5, now);
   char msg[40];
-  snprintf(msg, sizeof msg, "%lu STEPS! A TREAT!", (unsigned long)(total / kStepsPerTreat * kStepsPerTreat));
-  pixel_app::say(msg, now, 4000);
-  pixel_app::animate(pixel_app::Anim::Greet, now);
+  if (goal) {
+    snprintf(msg, sizeof msg, "GOAL! %lu STEPS TODAY!", (unsigned long)steps::goal());
+    pixel_app::say(msg, now, 5000);
+    pixel_app::celebrateGoal(now);
+  } else {
+    snprintf(msg, sizeof msg, "%lu STEPS! A TREAT!", (unsigned long)(total / kStepsPerTreat * kStepsPerTreat));
+    pixel_app::say(msg, now, 4000);
+    pixel_app::animate(pixel_app::Anim::Greet, now);
+  }
   steps::save();
 }
+
+#ifdef TARGET_SIM
+// The simulator page's "Walk" button: steps without an IMU.
+void simWalk(uint16_t n) { onStepsCounted(steps::add(n), millis()); }
+#endif
 #endif
 
 static int updateMotion(uint32_t now) {
@@ -4651,7 +4668,18 @@ static void pixelDaily(uint32_t now) {
   if (now - lastCheck < 1000 || now < 8000) return;
   lastCheck = now;
   const int32_t day = localDayId();
-  steps::setDay(day);
+  {
+    const uint32_t ln = pets::localNow();   // contiguous day numbers for the step history
+    steps::setDay(ln ? (int32_t)(ln / 86400u) : -1);
+    // A parent's chore reminder, shown when the pet is on the home screen.
+    if (pixel_app::atHome() && !pixel_app::factShowing(now)) {
+      const int i = notes::dueChore(ln);
+      if (i >= 0) {
+        pixel_app::showReminder(notes::chore(i).text, now);
+        playSound(Sound::Excited);
+      }
+    }
+  }
   if (day < 0 || !packs::hasActivePet()) return;
   static int32_t shownDay = -2;
   if (shownDay == -2) {
@@ -4769,6 +4797,26 @@ static pixel_app::View pixelView(uint32_t now) {
 #endif
   v.stepsToday    = steps::today();
   v.stepsPerTreat = kStepsPerTreat;
+  v.stepGoal      = steps::goal();
+  v.stepStreak    = steps::streak();
+  v.coins         = wallet::coins();
+  v.ownedMask     = wallet::ownedMask();
+  v.hat           = (int8_t)wallet::hat();
+  v.toy           = (int8_t)wallet::toy();
+  v.note          = notes::note();
+  v.noteUnread    = notes::noteUnread();
+#ifdef TARGET_SIM
+  v.hasImu        = false;
+#else
+  v.hasImu        = true;
+#endif
+  // Gravity along the portrait screen's right and down. The landscape games
+  // use -gx for "right" (checked on hardware); portrait turns the screen a
+  // quarter turn. Not yet checked on a CoreS3: if the maze ball rolls the
+  // wrong way, swap or negate these two.
+  v.tiltX         = g_motion.gy;
+  v.tiltY         = -g_motion.gx;
+  v.accelMag      = g_motion.rawMag;
   // Pets.
   static char speciesName[33];
   const pets::Pet* p = pets::active();
@@ -4907,13 +4955,35 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
     }
     case Cmd::GameStart:
       break;
-    case Cmd::GameEnd:
+    case Cmd::GameEnd: {
       if (c.arg < 0) break;
-      changeHappiness(c.arg * 2 > 30 ? 30 : c.arg * 2, now);
+      const games::Id id = (games::Id)(c.arg2 >= 0 && c.arg2 < games::kCount ? c.arg2 : 0);
+      const int paid = wallet::gamePlayed(id, c.arg);
+      changeHappiness(5 + paid * 2 > 30 ? 30 : 5 + paid * 2, now);
       changeEnergy(-8, now);
-      playSound(c.arg >= 4 ? Sound::Excited : Sound::Pet);
+      playSound(paid >= 3 ? Sound::Excited : Sound::Pet);
       pixel_app::animate(Anim::Greet, now);
-      pixel_app::say(c.arg >= 10 ? "WHAT A GAME!" : "THAT WAS FUN!", now);
+      char msg[32];
+      if (paid > 1) snprintf(msg, sizeof msg, "+%d COINS! THAT WAS FUN!", paid);
+      else if (paid == 1) snprintf(msg, sizeof msg, "+1 COIN! THAT WAS FUN!");
+      else snprintf(msg, sizeof msg, "THAT WAS FUN!");
+      pixel_app::say(msg, now, 3500);
+      break;
+    }
+    case Cmd::ShopBuy:
+      if (wallet::buy(c.arg)) playSound(Sound::Excited);
+      break;
+    case Cmd::ShopWear:
+      wallet::wear(c.arg);
+      playSound(Sound::Pet);
+      break;
+    case Cmd::ShopToy:
+      wallet::putOut(c.arg);
+      playSound(Sound::Pet);
+      break;
+    case Cmd::NoteRead:
+      notes::markRead();
+      playSound(Sound::Happy);
       break;
     case Cmd::SetVolume:
       g_volume = (uint8_t)c.arg;
@@ -6491,6 +6561,8 @@ void setup() {
   if (pets::Pet* p = pets::active()) g_pet.persisted.needs = p->needs;
   pixel_art::scanScenes();
   steps::begin();
+  wallet::begin();
+  notes::begin();
 #endif
 
   if (!loadPersisted(g_pet.persisted)) {

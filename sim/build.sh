@@ -57,6 +57,9 @@ SRCS=(
   "$ROOT/src/animals.cpp"
   "$ROOT/src/owner.cpp"
   "$ROOT/src/steps.cpp"
+  "$ROOT/src/wallet.cpp"
+  "$ROOT/src/notes.cpp"
+  "$ROOT/src/tug_link.cpp"
   "$ROOT/src/growth_logic.cpp"
   "$ROOT/src/pets.cpp"
   "$ROOT/src/pet_names.cpp"
@@ -67,6 +70,8 @@ SRCS=(
   "$ROOT/src/ui/pixel_social.cpp"
   "$ROOT/src/ui/pixel_pets.cpp"
   "$ROOT/src/ui/pixel_art.cpp"
+  "$ROOT/src/ui/pixel_games.cpp"
+  "$ROOT/src/ui/pixel_shop.cpp"
   # simulator glue
   "$SIM_DIR/sim_main.cpp"
   "$SIM_DIR/sim_platform.cpp"
@@ -108,6 +113,7 @@ python3 "$ROOT/tools/make_scene.py" "$ROOT/packs/scenes/scenes.json" -o "$OBJ/fs
 python3 "$ROOT/tools/make_items.py" "$ROOT/packs/items/items.json" -o "$OBJ/fs/items.pxit" >/dev/null
 python3 "$ROOT/tools/make_items.py" "$ROOT/packs/icons/icons.json" -o "$OBJ/fs/icons.pxit" >/dev/null
 python3 "$ROOT/tools/make_items.py" "$ROOT/packs/icons/icons36.json" -o "$OBJ/fs/icons36.pxit" >/dev/null
+python3 "$ROOT/tools/make_items.py" "$ROOT/packs/hats/hats.json" -o "$OBJ/fs/hats.pxit" >/dev/null
 python3 "$ROOT/tools/make_animals.py" "$ROOT/packs/animals/animals.json" -o "$OBJ/fs/animals" >/dev/null
 
 em++ "${COMMON[@]}" "${OBJS[@]}" -o "$OUT/pixelpets.js" \

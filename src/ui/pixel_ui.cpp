@@ -30,6 +30,7 @@ const char* const kIcons[][9] = {
   /* Music */    {"...######", "...######", "...#....#", "...#....#", "...#....#", ".###..###", "####.####", "####.####", ".##...##."},
   /* Trophy */   {"#########", "#.#####.#", "#.#####.#", ".#.###.#.", "..#####..", "...###...", "....#....", "...###...", "..#####.."},
   /* Camera */   {".........", "..###....", "#########", "#...#...#", "#..#.#..#", "#.#...#.#", "#..#.#..#", "#...#...#", "#########"},
+  /* Steps */    {".........", ".###.....", ".###.....", ".####....", ".######..", ".#######.", "#########", "#########", "........."},
 };
 
 void segmentedRect(M5Canvas& c, int x, int y, int w, int h, uint16_t fill, uint16_t edge) {
@@ -65,7 +66,7 @@ namespace {
 const char* const kIconNames[] = {
   "care", "menu", "info", "feed", "play", "clean", "sleep", "medicine",
   "games", "travel", "friends", "timer", "settings", nullptr,
-  "gather", nullptr, nullptr, "camera",
+  "gather", nullptr, nullptr, "camera", nullptr,
 };
 constexpr int kIconCount = sizeof kIconNames / sizeof kIconNames[0];
 // Painted icons: /fs/icons.pxit (18x18) and /fs/icons36.pxit (36x36), both in

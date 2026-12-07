@@ -51,6 +51,11 @@
     <span id="status">Loading…</span>
     <button id="skip6h" type="button" title="Moves the pets' clock forward">Skip 6 hours</button>
     <label>Owner <input id="owner" maxlength="15" size="8" placeholder="Name" title="The kid's name the pets use"></label>
+    <label>Step goal <input id="stepgoal" type="number" min="0" max="30000" step="500" style="width:6em" title="The parent page's daily step goal. 0 hides the ring"></label>
+    <button id="walk" type="button" title="Adds 250 steps, as if the kid went for a short walk">Walk 250 steps</button>
+    <label>Note <input id="note" maxlength="63" size="12" placeholder="Good luck today!" title="What the parent page's Note for your child box does"></label>
+    <button id="remind" type="button" title="A parent-page reminder that rings now">Remind: brush teeth</button>
+    <button id="coins" type="button" title="Adds coins for the shop without playing">+20 coins</button>
     <button id="ring" type="button" title="What the parent page's Find my pet button does">Ring (find my pet)</button>
     <button id="growup" type="button" title="The pet that's out grows up (unlocks its album card)">Grow up now</button>
     <label class="file"><input id="pack" type="file" accept=".pxpk"><span>Add pet (.pxpk)</span></label>
@@ -59,6 +64,7 @@
   <p class="notes">Click or tap the screen as you would the touchscreen; in the game, hold and drag to move.
     The pets are saved in this browser. Added .pxpk files last until you reload.
     Hold a finger (or the mouse) on the egg and rub it for under a minute to hatch it. Skip 6 hours moves the pets' clock forward, so you can watch a baby grow up without waiting days.
+    Walk 250 steps stands in for carrying the device; the ring at the top right fills toward the step goal. Tap the ring to see the count. Menu, then Games, has nine games and the coin shop. In the simulator, the maze follows a held finger and Dig follows taps, because there is no tilt sensor.
     This is the real CoreS3 firmware compiled to WebAssembly. Wi-Fi features run offline, and there is no sound yet.</p>
 </main>
 <script>
@@ -111,6 +117,23 @@
   const fillOwner = () => { const n = call('sim_owner', 'string', [], []); if (n === null) return setTimeout(fillOwner, 500); ownerEl.value = n; };
   setTimeout(fillOwner, 1500);
   ownerEl.addEventListener('change', () => { call('sim_set_owner', null, ['string'], [ownerEl.value]); ownerEl.value = call('sim_owner', 'string', [], []) || ''; statusEl.textContent = 'Owner saved'; });
+  const goalEl = document.getElementById('stepgoal');
+  const fillGoal = () => { const g = call('sim_step_goal', 'number', [], []); if (g === null) return setTimeout(fillGoal, 500); goalEl.value = g; };
+  setTimeout(fillGoal, 1500);
+  goalEl.addEventListener('change', () => {
+    const g = call('sim_set_step_goal', 'number', ['number'], [Number(goalEl.value) || 0]);
+    goalEl.value = g;
+    statusEl.textContent = g ? 'Step goal: ' + g + ' steps' : 'Step goal off';
+  });
+  document.getElementById('walk').addEventListener('click', () => {
+    call('sim_walk', null, ['number'], [250]);
+    const n = call('sim_steps_today', 'number', [], []);
+    statusEl.textContent = n === 1 ? '1 step today' : n + ' steps today';
+  });
+  const noteEl = document.getElementById('note');
+  noteEl.addEventListener('change', () => { call('sim_set_note', null, ['string'], [noteEl.value]); statusEl.textContent = noteEl.value ? 'Note sent' : 'Note cleared'; });
+  document.getElementById('remind').addEventListener('click', () => { call('sim_remind_now', null, ['string'], ['Brush teeth']); statusEl.textContent = 'Reminder set for now: it shows on the home screen'; });
+  document.getElementById('coins').addEventListener('click', () => { call('sim_add_coins', null, ['number'], [20]); statusEl.textContent = 'Added 20 coins'; });
   document.getElementById('ring').addEventListener('click', () => { call('sim_ring', null, [], []); statusEl.textContent = 'Ringing: tap the screen to stop'; });
   document.getElementById('growup').addEventListener('click', () => { call('sim_grow_up', null, [], []); statusEl.textContent = 'Growing up...'; });
   pack.addEventListener('change', async () => {
