@@ -164,13 +164,14 @@ inline bool putAway(Loadout& l, int i) {
   bool was = false;
   int8_t* worn[3] = {&l.hat, &l.glasses, &l.neck};
   for (int8_t* p : worn) if (*p == i) { *p = -1; was = true; }
-  for (int k = 0; k < kToySlots; ++k)
-    if (l.toys[k] == i) {
-      for (int j = k; j + 1 < kToySlots; ++j) l.toys[j] = l.toys[j + 1];
-      l.toys[kToySlots - 1] = -1;
-      was = true;
-      --k;
-    }
+  // Keep the other toys in the order they went out.
+  int8_t kept[kToySlots] = {-1, -1};
+  int n = 0;
+  for (int8_t t : l.toys) {
+    if (t == i) was = true;
+    else if (t >= 0) kept[n++] = t;
+  }
+  memcpy(l.toys, kept, sizeof kept);
   for (int8_t& s : l.spots) if (s == i) { s = -1; was = true; }
   return was;
 }
