@@ -96,6 +96,19 @@ SIM_EXPORT int sim_step_goal() { return (int)steps::goal(); }
 SIM_EXPORT int sim_set_step_goal(int g) { steps::setGoal(step_goal::clamp(g)); return (int)steps::goal(); }
 SIM_EXPORT void sim_walk(int n) { if (n > 0 && n <= 5000) simWalk((uint16_t)n); }
 SIM_EXPORT int sim_steps_today() { return (int)steps::today(); }
+// Parent-page stand-ins: a note for the kid, a reminder that rings now, coins.
+#include "notes.h"
+#include "wallet.h"
+SIM_EXPORT void sim_set_note(const char* t) { notes::setNote(t); }
+SIM_EXPORT void sim_remind_now(const char* t) {
+  const uint32_t ln = pets::localNow();
+  notes::Chore c;
+  c.minute = (uint16_t)(ln % 86400u / 60u);
+  c.days = 0x7F;
+  snprintf(c.text, sizeof c.text, "%s", t);
+  notes::setChore(0, c);
+}
+SIM_EXPORT void sim_add_coins(int n) { wallet::adjust(n); }
 // The page writes an uploaded .pxpk to `path` first; this validates and installs it.
 SIM_EXPORT int sim_install_pack(const char* path) { return packs::installFromFile(path) ? 1 : 0; }
 SIM_EXPORT const char* sim_pack_error() { return packs::lastError(); }

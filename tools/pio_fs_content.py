@@ -15,7 +15,8 @@ if {"buildfs", "uploadfs", "uploadfsota"} & set(COMMAND_LINE_TARGETS):  # noqa: 
         subprocess.check_call([sys.executable, str(root / "tools" / tool),
                                str(root / manifest), "-o", str(out / sub)])
     for manifest, name in (("packs/items/items.json", "items.pxit"), ("packs/icons/icons.json", "icons.pxit"),
-                           ("packs/icons/icons36.json", "icons36.pxit")):
+                           ("packs/icons/icons36.json", "icons36.pxit"),
+                           ("packs/hats/hats.json", "hats.pxit")):
         subprocess.check_call([sys.executable, str(root / "tools" / "make_items.py"),
                                str(root / manifest), "-o", str(out / name)])
     subprocess.check_call([sys.executable, str(root / "tools" / "make_animals.py"),

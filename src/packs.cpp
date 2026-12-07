@@ -490,6 +490,30 @@ void drawActiveQ(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, i
   drawFrameQ(c, px, g_pet.skin, cell, cx, cy, scaleQ, flipX);
 }
 
+bool headTop(PetState state, uint32_t now_ms, int scaleQ, bool flipX, int& dx, int& dy) {
+  if (!g_pet.ok) return false;
+  if (!hasState(state)) state = fallback(state);
+  uint8_t s = (uint8_t)state < kPackStateCount ? (uint8_t)state : 0;
+  uint8_t fi = (uint8_t)((now_ms / g_pet.frameMs[s]) % g_pet.frames[s]);
+  const int cell = g_pet.cell;
+  const uint8_t* px = g_pet.pixels + (size_t)(g_pet.firstFrame[s] + fi) * cell * cell;
+  // Look in the middle third, so ears and tails at the sides don't count.
+  const int lo = cell / 3, hi = cell - cell / 3;
+  for (int y = 0; y < cell; ++y) {
+    int first = -1, last = -1;
+    for (int x = lo; x < hi; ++x)
+      if (px[y * cell + x]) { if (first < 0) first = x; last = x; }
+    if (first < 0) continue;
+    // The middle of everything opaque on this row within the window.
+    float mid = (first + last + 1) / 2.0f;
+    if (flipX) mid = cell - mid;
+    dx = (int)((mid - cell / 2.0f) * scaleQ / 4);
+    dy = (y - cell / 2) * scaleQ / 4;
+    return true;
+  }
+  return false;
+}
+
 void drawActive(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, int scale,
                 bool flipX) {
   drawActiveQ(c, cx, cy, state, now_ms, scale * 4, flipX);
