@@ -1150,11 +1150,11 @@ def snap_to_palette(im, base, limit=255):
             have.setdefault(rgb565(c), c[:3])
     pal = list(have.values())
     new = sorted({c[:3] for c in _pixels(im) if c[3] == 255 and rgb565(c) not in have})
-    for thr in range(12, 200, 4):
+    for limit in range(12, 200, 4):
         mapping = {}
         for c in new:
             best = min(pal, key=lambda q: sum((a - b) ** 2 for a, b in zip(c, q)))
-            if sum((a - b) ** 2 for a, b in zip(c, best)) <= thr * thr:
+            if sum((a - b) ** 2 for a, b in zip(c, best)) <= limit * limit:
                 mapping[c] = best
         extra = {rgb565(c) for c in new if c not in mapping}
         if len(have) + len(extra) <= limit:
@@ -1166,7 +1166,7 @@ def snap_to_palette(im, base, limit=255):
             r, g, b, a = px[x, y]
             if a == 255 and (r, g, b) in mapping:
                 px[x, y] = mapping[(r, g, b)] + (255,)
-    return out, len(have) + len(extra), thr
+    return out, len(have) + len(extra), limit
 
 
 def append_sheet(path, json_path, old_count, size, sprites, snap=False):
@@ -1175,8 +1175,8 @@ def append_sheet(path, json_path, old_count, size, sprites, snap=False):
     new = strip(sprites)
     info = ""
     if snap:
-        new, ncol, thr = snap_to_palette(new, old)
-        info = f" ({ncol} rgb565 colours, snap thr {thr})"
+        new, ncol, limit = snap_to_palette(new, old)
+        info = f" ({ncol} rgb565 colours, snap limit {limit})"
     out = Image.new("RGBA", (old.width + new.width, size), (0, 0, 0, 0))
     out.paste(old, (0, 0))
     out.paste(new, (old.width, 0))
