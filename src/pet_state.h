@@ -102,6 +102,11 @@ struct Persisted {
   // splash, lockout, etc.). Wraps at ~70 years, so effectively forever.
   uint32_t totalPlayMin;
 
+  // Local wall-clock second (pets::localNow) the needs were last brought up
+  // to date. At boot the time since then is caught up at the off-device
+  // rates (needs_logic.h). 0 = not known yet (old save): nothing is caught up.
+  uint32_t needsAt;
+
   // Sport-mode tracking. Streak counts consecutive days with at least one
   // completed workout; gets reset if a calendar day is missed. totalReps
   // accumulates lifetime exercise reps. lastDay = day of last completed

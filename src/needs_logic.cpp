@@ -36,19 +36,48 @@ void decayNeeds(Needs& n, uint32_t now_ms, uint32_t& last_decay_ms, bool sleepin
       // While sleeping the pet only regenerates energy. Happiness and
       // fullness are frozen (their counters keep their position so decay
       // resumes on the same schedule when the pet wakes).
-      if (++engCounter >= 2) { engCounter = 0;
-        if (n.energy < 100) n.energy++;     // +1 per 2s → 0..100 in ~3.3 min
+      if (++engCounter >= kSleepEnergySec) { engCounter = 0;
+        if (n.energy < 100) n.energy++;
       }
     } else {
-      if (++happCounter >= 5)  { happCounter = 0;
+      if (++happCounter >= kAwakeHappinessSec) { happCounter = 0;
         if (n.happiness > 0) n.happiness--;
       }
-      if (++engCounter >= 10)  { engCounter = 0;
+      if (++engCounter >= kAwakeEnergySec) { engCounter = 0;
         if (n.energy > 0) n.energy--;
       }
-      if (++fullCounter >= 12) { fullCounter = 0;
+      if (++fullCounter >= kAwakeFullnessSec) { fullCounter = 0;
         if (n.fullness > 0) n.fullness--;
       }
     }
+  }
+}
+
+namespace {
+// Multiples of `period` in (a, b].
+uint32_t steps(uint32_t a, uint32_t b, uint32_t period) { return b / period - a / period; }
+uint8_t down(uint8_t v, uint32_t k) { return k >= v ? 0 : (uint8_t)(v - k); }
+uint8_t up(uint8_t v, uint32_t k)   { return k >= (uint32_t)(100 - v) ? 100 : (uint8_t)(v + k); }
+}  // namespace
+
+void catchUpNeeds(Needs& n, uint32_t from, uint32_t to) {
+  if (to <= from) return;
+  if (to - from > kOffMaxSec) from = to - kOffMaxSec;
+  uint32_t t = from;
+  while (t < to) {
+    const uint32_t dayStart = t - t % 86400u;
+    const uint32_t a = dayStart + kOffDayStartHour * 3600u;
+    const uint32_t b = dayStart + kOffDayEndHour * 3600u;
+    const bool day = t >= a && t < b;
+    uint32_t end = t < a ? a : t < b ? b : dayStart + 86400u + kOffDayStartHour * 3600u;
+    if (end > to) end = to;
+    if (day) {
+      n.happiness = down(n.happiness, steps(t, end, kOffHappinessSec));
+      n.fullness  = down(n.fullness,  steps(t, end, kOffFullnessSec));
+      n.energy    = down(n.energy,    steps(t, end, kOffEnergySec));
+    } else {
+      n.energy    = up(n.energy, steps(t, end, kOffEnergyRegenSec));
+    }
+    t = end;
   }
 }

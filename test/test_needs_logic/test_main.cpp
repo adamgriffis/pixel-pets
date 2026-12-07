@@ -16,6 +16,7 @@
 // is no, so PIO won't compile src/ for the native env — including the .cpp
 // here keeps the tests self-contained.
 #include "../src/needs_logic.cpp"
+#include "../src/growth_logic.h"
 
 // ─── computeMood ──────────────────────────────────────────────────────────
 
@@ -82,21 +83,20 @@ void test_decayNeeds_first_call_sets_baseline(void) {
 }
 
 void test_decayNeeds_awake_decays_at_documented_rates(void) {
-    // 60 ticks of 1 s while awake:
-    //   happiness: −1 every 5 s → −12
-    //   energy:    −1 every 10 s → −6
-    //   fullness:  −1 every 12 s → −5
+    // One hour awake: happiness empties (60 min), energy loses 2/3 (90 min),
+    // fullness loses half (2 h).
     // Seed time is deliberately non-zero: needs_logic.cpp uses
-    // `last_decay_ms == 0` as the "not yet seeded" sentinel, so
-    // seeding with now_ms=0 collides with the sentinel and leaves
-    // last_decay_ms unset.
+    // `last_decay_ms == 0` as the "not yet seeded" sentinel.
     Needs n{100, 100, 100};
     uint32_t last = 0;
-    decayNeeds(n, 1000, last, false);           // seed at t=1 s
-    decayNeeds(n, 61000, last, false);          // 60 ticks elapsed
-    TEST_ASSERT_EQUAL_UINT8(100 - 12, n.happiness);
-    TEST_ASSERT_EQUAL_UINT8(100 - 6,  n.energy);
-    TEST_ASSERT_EQUAL_UINT8(100 - 5,  n.fullness);
+    decayNeeds(n, 1000, last, false);              // seed at t=1 s
+    decayNeeds(n, 1000 + 3600000, last, false);    // 3600 ticks elapsed
+    TEST_ASSERT_EQUAL_UINT8(100 - 3600 / kAwakeHappinessSec, n.happiness);
+    TEST_ASSERT_EQUAL_UINT8(100 - 3600 / kAwakeEnergySec,    n.energy);
+    TEST_ASSERT_EQUAL_UINT8(100 - 3600 / kAwakeFullnessSec,  n.fullness);
+    TEST_ASSERT_EQUAL_UINT8(0,  n.happiness);
+    TEST_ASSERT_EQUAL_UINT8(34, n.energy);
+    TEST_ASSERT_EQUAL_UINT8(50, n.fullness);
 }
 
 void test_decayNeeds_sleeping_only_regenerates_energy(void) {
@@ -131,6 +131,75 @@ void test_decayNeeds_clamps_at_ceiling_100(void) {
     TEST_ASSERT_EQUAL_UINT8(100, n.energy);
 }
 
+// ─── catchUpNeeds (device off) ─────────────────────────────────────────────
+
+static constexpr uint32_t kDay0 = 20000u * 86400u;     // some midnight, local
+static uint32_t at(uint32_t day, uint32_t h, uint32_t m = 0) {
+    return kDay0 + day * 86400u + h * 3600u + m * 60u;
+}
+
+void test_catchUp_school_day(void) {
+    // Off 8 AM to 3 PM (7 h of daytime).
+    Needs n{100, 100, 100};
+    catchUpNeeds(n, at(0, 8), at(0, 15));
+    TEST_ASSERT_EQUAL_UINT8(100 - 7 * 3600 / kOffHappinessSec, n.happiness);
+    // 468 s doesn't divide the hour, so the count can be one off by alignment.
+    TEST_ASSERT_UINT8_WITHIN(1, 100 - 7 * 3600 / kOffFullnessSec, n.fullness);
+    TEST_ASSERT_EQUAL_UINT8(100 - 7 * 3600 / kOffEnergySec,    n.energy);
+    TEST_ASSERT_EQUAL_UINT8(30, n.happiness);
+    TEST_ASSERT_EQUAL_UINT8(65, n.energy);
+}
+
+void test_catchUp_overnight_refills_energy_only(void) {
+    // Off 8 PM to 7 AM: night only.
+    Needs n{40, 20, 50};
+    catchUpNeeds(n, at(0, 20), at(1, 7));
+    TEST_ASSERT_EQUAL_UINT8(40, n.happiness);
+    TEST_ASSERT_EQUAL_UINT8(50, n.fullness);
+    TEST_ASSERT_EQUAL_UINT8(100, n.energy);
+}
+
+void test_catchUp_night_refill_rate(void) {
+    Needs n{50, 0, 50};
+    catchUpNeeds(n, at(0, 21), at(0, 22));       // 1 h of night
+    TEST_ASSERT_EQUAL_UINT8(3600 / kOffEnergyRegenSec, n.energy);
+}
+
+void test_catchUp_two_days_empties_happiness_and_fullness(void) {
+    Needs n{100, 100, 100};
+    catchUpNeeds(n, at(0, 18), at(2, 18));
+    TEST_ASSERT_EQUAL_UINT8(0, n.happiness);
+    TEST_ASSERT_EQUAL_UINT8(0, n.fullness);
+}
+
+void test_catchUp_short_spans_add_up_like_one_long_one(void) {
+    // The simulator catches up a hidden tab in small pieces.
+    Needs a{100, 60, 100}, b{100, 60, 100};
+    catchUpNeeds(a, at(0, 6), at(0, 22));
+    for (uint32_t t = at(0, 6); t < at(0, 22); t += 37) {
+        uint32_t e = t + 37 > at(0, 22) ? at(0, 22) : t + 37;
+        catchUpNeeds(b, t, e);
+    }
+    TEST_ASSERT_EQUAL_UINT8(a.happiness, b.happiness);
+    TEST_ASSERT_EQUAL_UINT8(a.fullness,  b.fullness);
+    TEST_ASSERT_EQUAL_UINT8(a.energy,    b.energy);
+}
+
+void test_catchUp_ignores_empty_or_backwards_span(void) {
+    Needs n{70, 70, 70};
+    catchUpNeeds(n, at(0, 12), at(0, 12));
+    catchUpNeeds(n, at(0, 13), at(0, 12));
+    TEST_ASSERT_EQUAL_UINT8(70, n.happiness);
+    TEST_ASSERT_EQUAL_UINT8(70, n.energy);
+    TEST_ASSERT_EQUAL_UINT8(70, n.fullness);
+}
+
+void test_catchUp_day_hours_match_growth_meter(void) {
+    // Off-time day/night must match the growth care meter's hours.
+    TEST_ASSERT_EQUAL_UINT8(growth::kDayStartHour, kOffDayStartHour);
+    TEST_ASSERT_EQUAL_UINT8(growth::kDayEndHour,   kOffDayEndHour);
+}
+
 // ─── Unity entry point ─────────────────────────────────────────────────────
 
 void setUp(void)    {}
@@ -150,5 +219,12 @@ int main(int /*argc*/, char** /*argv*/) {
     RUN_TEST(test_decayNeeds_sleeping_only_regenerates_energy);
     RUN_TEST(test_decayNeeds_clamps_at_floor_zero);
     RUN_TEST(test_decayNeeds_clamps_at_ceiling_100);
+    RUN_TEST(test_catchUp_school_day);
+    RUN_TEST(test_catchUp_overnight_refills_energy_only);
+    RUN_TEST(test_catchUp_night_refill_rate);
+    RUN_TEST(test_catchUp_two_days_empties_happiness_and_fullness);
+    RUN_TEST(test_catchUp_short_spans_add_up_like_one_long_one);
+    RUN_TEST(test_catchUp_ignores_empty_or_backwards_span);
+    RUN_TEST(test_catchUp_day_hours_match_growth_meter);
     return UNITY_END();
 }
