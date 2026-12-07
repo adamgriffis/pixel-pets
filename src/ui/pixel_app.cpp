@@ -225,13 +225,15 @@ void drawHomePet(M5Canvas& c, const View& v, uint32_t now) {
   switch (g_anim) {
     case Anim::Feed: {
       const float in = easeOut(t / 350.0f), out = clamp01(((int)t - 2400) / 300.0f);
-      const int bx = (int)(kW + 24 - (kW + 24 - (x + 50)) * in + out * 120);
+      // The pets face the viewer, so the bowl stops centred in front of the
+      // pet's feet (drawn after the pet), where its mouth comes down to eat.
+      const int bx = (int)(kW + 24 - (kW + 24 - x) * in + out * 120);
       st = (t > 350 && t < 2300) ? PetState::Eating : PetState::Happy;
       if (st == PetState::Eating && !packs::hasState(PetState::Eating)) feet += (t / 180) % 2 ? 2 : 0;
       drawPetAtQ(c, x, feet, st, now, g_scaleQ, flip);
       const bool full = t < 2100;
-      pixel_art::drawItem(c, full ? Item::BowlFull : Item::BowlEmpty, bx, kFeet - 10, 2);
-      if (t < 1500) pixel_art::drawItem(c, (Item)g_animItem, bx, kFeet - 24 + (t < 350 ? 0 : (int)((t / 180) % 2)), 1);
+      pixel_art::drawItem(c, full ? Item::BowlFull : Item::BowlEmpty, bx, kFeet - 6, 2);
+      if (t < 1500) pixel_art::drawItem(c, (Item)g_animItem, bx, kFeet - 20 + (t < 350 ? 0 : (int)((t / 180) % 2)), 1);
       return;
     }
     case Anim::Play: {
