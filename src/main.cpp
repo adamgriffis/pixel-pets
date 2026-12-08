@@ -6612,7 +6612,7 @@ void setup() {
       // playLockoutEndSec committed in this session would be persisted
       // against the wrong epoch (~26 years off → break display in
       // thousands of hours).
-      setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+      setenv("TZ", NTP_TZ_STRING, 1);
       tzset();
       struct tm tmFb{};
       tmFb.tm_year = 2026 - 1900;

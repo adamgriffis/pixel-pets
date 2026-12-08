@@ -43,4 +43,5 @@ pio run -e visu -t uploadfs    # pets + scenes into the storage partition
 ```
 
 If the screen is upside down, set `TARGET_PORTRAIT_ROTATION` to 2 in
-`src/target_caps.h`.
+`src/target_caps.h`. For the full first-day test pass, see
+[hardware-checklist.md](hardware-checklist.md).

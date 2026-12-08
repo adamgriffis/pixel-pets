@@ -30,6 +30,7 @@ static inline void sntpStop() {
 }
 
 #include "target_caps.h"
+#include "wifi_config.h"
 #include "ota.h"
 #include "packs_web.h"
 #include "pets_web.h"
@@ -47,13 +48,13 @@ constexpr const char* kAPName = TARGET_AP_NAME;
 constexpr uint32_t    kSetupTimeoutMs        = 5UL * 60UL * 1000UL;   // auto-cancel
 constexpr uint32_t    kConnectTestTimeoutMs  = 12000;
 constexpr uint32_t    kSubmittedHoldMs       = 500;
-// Europe/Berlin POSIX TZ — handles CET/CEST DST transitions automatically.
+// POSIX TZ from wifi_config.h (US Eastern by default); handles DST automatically.
 // Canonical glibc form (no explicit DST offset → defaults to std+1, no
 // explicit start time → defaults to 02:00). Tests showed that explicit
 // "-2" / "/2" forms are misparsed by some ESP-IDF builds and end up
 // applying ~+8h instead of +1/+2, so we intentionally stick to the
 // minimal spelling.
-constexpr const char* kPosixTzBerlin         = "CET-1CEST,M3.5.0,M10.5.0/3";
+constexpr const char* kPosixTz               = NTP_TZ_STRING;
 
 // Cached known-network list.
 WifiCred  g_slots[kMaxWifiSlots];
@@ -511,11 +512,11 @@ static bool fetchTimeFromHttp() {
         return false;
     }
     // mktime interprets tm as local, but we have UTC. Trick: temporarily
-    // set TZ to UTC, call mktime, then set TZ back to Berlin.
+    // set TZ to UTC, call mktime, then set TZ back to local.
     setenv("TZ", "UTC0", 1);
     tzset();
     time_t epoch = mktime(&tmUtc);
-    setenv("TZ", kPosixTzBerlin, 1);
+    setenv("TZ", kPosixTz, 1);
     tzset();
     if (epoch <= 0) return false;
     struct timeval tv{};
@@ -533,7 +534,7 @@ static bool setRtcFromUnixTime(time_t t) {
   // Re-apply TZ right before the conversion. Some ESP-IDF builds reset
   // TZ when the SNTP task fires, and we've seen the RTC end up at UTC+8
   // when this happens. Setting again here is cheap insurance.
-  setenv("TZ", kPosixTzBerlin, 1);
+  setenv("TZ", kPosixTz, 1);
   tzset();
 
   struct tm utcInfo, timeinfo;
@@ -621,9 +622,9 @@ bool wifiSyncTime(uint32_t ntpTimeoutMs) {
   char gwStr[16];
   snprintf(gwStr, sizeof(gwStr), "%s", gw.toString().c_str());
   sntpStop();
-  configTzTime(kPosixTzBerlin, gwStr, "pool.ntp.org",
+  configTzTime(kPosixTz, gwStr, "pool.ntp.org",
                "time.cloudflare.com");
-  setenv("TZ", kPosixTzBerlin, 1);
+  setenv("TZ", kPosixTz, 1);
   tzset();
 
   uint32_t start = millis();
@@ -980,8 +981,8 @@ void wifiSetupTick() {
         // wifiSyncTimeKeepConnected, otherwise the BM8563-preloaded
         // system clock fakes us into thinking sync already happened.
         sntpStop();
-        configTzTime(kPosixTzBerlin, "pool.ntp.org", "time.nist.gov");
-        setenv("TZ", kPosixTzBerlin, 1);
+        configTzTime(kPosixTz, "pool.ntp.org", "time.nist.gov");
+        setenv("TZ", kPosixTz, 1);
         tzset();
         uint32_t t0 = millis();
         while (millis() - t0 < 3000) {
