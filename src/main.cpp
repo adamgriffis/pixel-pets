@@ -33,6 +33,7 @@
 #include "steps.h"
 #include "wallet.h"
 #include "notes.h"
+#include "parent_access.h"
 #include "games_logic.h"
 #include <Preferences.h>
 #if TARGET_HAS_CAMERA
@@ -42,7 +43,6 @@
 #include "ui/pixel_app.h"
 #include "pets.h"
 #include "owner.h"
-#include "parent_access.h"
 #include "growth_logic.h"
 #endif
 #if defined(TARGET_SIM)
