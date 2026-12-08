@@ -86,11 +86,8 @@ Command touchShop(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
 void    stuffReset(shop::Kind tab, int sel, bool fromShop = true);
 void    drawStuff(M5Canvas& c, const View& v);
 Command touchStuff(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
-// Coin / star count, right-aligned at (right, y): icon then the number.
+// Coin count, right-aligned at (right, y): coin icon then the number.
 void    coinBadge(M5Canvas& c, uint32_t coins, int right, int y);
-void    starBadge(M5Canvas& c, uint32_t stars, int right, int y);
-// Stars then coins, right-aligned; returns the left edge.
-int     walletBadges(M5Canvas& c, const View& v, int right, int y);
 // Shop item i's art centred at (cx, cy) (toys at twice `scale`).
 void    drawShopArt(M5Canvas& c, int i, int cx, int cy, int scale);
 // Neckwear, glasses and hat on the pet drawPetAtQ() drew centred at (x, cy).

@@ -56,7 +56,6 @@
     <label>Note <input id="note" maxlength="63" size="12" placeholder="Good luck today!" title="What the parent page's Note for your child box does"></label>
     <button id="remind" type="button" title="A parent-page reminder that rings now">Remind: brush teeth</button>
     <button id="coins" type="button" title="Adds coins for the shop without playing">+20 coins</button>
-    <button id="stars" type="button" title="Adds stars for star items without walking or caring">+5 stars</button>
     <button id="ring" type="button" title="What the parent page's Find my pet button does">Ring (find my pet)</button>
     <button id="growup" type="button" title="The pet that's out grows up (unlocks its album card)">Grow up now</button>
     <label class="file"><input id="pack" type="file" accept=".pxpk"><span>Add pet (.pxpk)</span></label>
@@ -135,7 +134,6 @@
   noteEl.addEventListener('change', () => { call('sim_set_note', null, ['string'], [noteEl.value]); statusEl.textContent = noteEl.value ? 'Note sent' : 'Note cleared'; });
   document.getElementById('remind').addEventListener('click', () => { call('sim_remind_now', null, ['string'], ['Brush teeth']); statusEl.textContent = 'Reminder set for now: it shows on the home screen'; });
   document.getElementById('coins').addEventListener('click', () => { call('sim_add_coins', null, ['number'], [20]); statusEl.textContent = 'Added 20 coins'; });
-  document.getElementById('stars').addEventListener('click', () => { call('sim_add_stars', null, ['number'], [5]); statusEl.textContent = 'Added 5 stars'; });
   document.getElementById('ring').addEventListener('click', () => { call('sim_ring', null, [], []); statusEl.textContent = 'Ringing: tap the screen to stop'; });
   document.getElementById('growup').addEventListener('click', () => { call('sim_grow_up', null, [], []); statusEl.textContent = 'Growing up...'; });
   pack.addEventListener('change', async () => {

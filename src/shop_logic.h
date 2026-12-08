@@ -1,6 +1,6 @@
 #pragma once
 // Pure rules for the shop and the kid's stuff: what is for sale, what it
-// costs (coins or stars), and where owned things go (worn, out on the floor,
+// costs in coins, and where owned things go (worn, out on the floor,
 // placed in the room). No hardware or drawing, so native tests include it.
 #include <stdint.h>
 #include <string.h>
@@ -11,78 +11,72 @@ namespace shop {
 enum class Kind : uint8_t { Hat, Glasses, Neck, Toy, Furniture, Count };
 constexpr int kKinds = (int)Kind::Count;
 
-// Coins come from the mini-games. Stars come from walking, a happy pet and
-// growing up (stars_logic.h). Stars never turn into coins and coins never
-// turn into stars: a star item can only be earned by caring and walking.
-enum class Pay : uint8_t { Coins, Stars };
-
 struct Item {
   const char* id;        // stable id; saves keep the index (order below never changes)
   const char* name;      // label, upper case for the pixel font
   Kind        kind;
-  Pay         pay;
-  uint16_t    price;
+  uint16_t    price;     // coins (games, walking and care all pay coins)
   const char* art;       // cell name in the kind's atlas (packs/.../*.json "order")
 };
 
 // Append only: the index is the bit in the owned mask and the value in saves.
 // The first 11 are the original shop (wallet save v1 used the same indices).
 constexpr Item kItems[] = {
-  {"party_hat",     "PARTY HAT",     Kind::Hat,       Pay::Coins, 15, "party_hat"},
-  {"beanie",        "BEANIE",        Kind::Hat,       Pay::Coins, 20, "beanie"},
-  {"flower_crown",  "FLOWER CROWN",  Kind::Hat,       Pay::Coins, 25, "flower_crown"},
-  {"cowboy_hat",    "COWBOY HAT",    Kind::Hat,       Pay::Coins, 30, "cowboy_hat"},
-  {"top_hat",       "TOP HAT",       Kind::Hat,       Pay::Coins, 35, "top_hat"},
-  {"crown",         "CROWN",         Kind::Hat,       Pay::Coins, 50, "crown"},
-  {"ball",          "BALL",          Kind::Toy,       Pay::Coins, 8,  "ball"},
-  {"frisbee",       "FRISBEE",       Kind::Toy,       Pay::Coins, 10, "frisbee"},
-  {"bone",          "BONE",          Kind::Toy,       Pay::Coins, 10, "bone"},
-  {"plush_mouse",   "TOY MOUSE",     Kind::Toy,       Pay::Coins, 12, "plush_mouse"},
-  {"teddy",         "TEDDY",         Kind::Toy,       Pay::Coins, 18, "teddy"},
+  {"party_hat",     "PARTY HAT",     Kind::Hat,       15, "party_hat"},
+  {"beanie",        "BEANIE",        Kind::Hat,       20, "beanie"},
+  {"flower_crown",  "FLOWER CROWN",  Kind::Hat,       25, "flower_crown"},
+  {"cowboy_hat",    "COWBOY HAT",    Kind::Hat,       30, "cowboy_hat"},
+  {"top_hat",       "TOP HAT",       Kind::Hat,       35, "top_hat"},
+  {"crown",         "CROWN",         Kind::Hat,       50, "crown"},
+  {"ball",          "BALL",          Kind::Toy,       8,  "ball"},
+  {"frisbee",       "FRISBEE",       Kind::Toy,       10, "frisbee"},
+  {"bone",          "BONE",          Kind::Toy,       10, "bone"},
+  {"plush_mouse",   "TOY MOUSE",     Kind::Toy,       12, "plush_mouse"},
+  {"teddy",         "TEDDY",         Kind::Toy,       18, "teddy"},
   // Hats
-  {"baseball_cap",  "BALL CAP",      Kind::Hat,       Pay::Coins, 20, "baseball_cap"},
-  {"chef_hat",      "CHEF HAT",      Kind::Hat,       Pay::Coins, 25, "chef_hat"},
-  {"straw_hat",     "SUN HAT",       Kind::Hat,       Pay::Coins, 25, "straw_hat"},
-  {"pirate_hat",    "PIRATE HAT",    Kind::Hat,       Pay::Coins, 35, "pirate_hat"},
-  {"viking_helmet", "HORN HELMET",   Kind::Hat,       Pay::Coins, 40, "viking_helmet"},
-  {"wizard_hat",    "WIZARD HAT",    Kind::Hat,       Pay::Stars, 8,  "wizard_hat"},
+  {"baseball_cap",  "BALL CAP",      Kind::Hat,       20, "baseball_cap"},
+  {"chef_hat",      "CHEF HAT",      Kind::Hat,       25, "chef_hat"},
+  {"straw_hat",     "SUN HAT",       Kind::Hat,       25, "straw_hat"},
+  {"pirate_hat",    "PIRATE HAT",    Kind::Hat,       35, "pirate_hat"},
+  {"viking_helmet", "HORN HELMET",   Kind::Hat,       40, "viking_helmet"},
+  {"wizard_hat",    "WIZARD HAT",    Kind::Hat,       60,  "wizard_hat"},
   // Glasses
-  {"round_glasses", "ROUND GLASSES", Kind::Glasses,   Pay::Coins, 20, "round_glasses"},
-  {"sunglasses",    "SUNGLASSES",    Kind::Glasses,   Pay::Coins, 25, "sunglasses"},
-  {"heart_glasses", "HEART GLASSES", Kind::Glasses,   Pay::Coins, 30, "heart_glasses"},
-  {"swim_goggles",  "SWIM GOGGLES",  Kind::Glasses,   Pay::Coins, 30, "swim_goggles"},
-  {"hero_mask",     "HERO MASK",     Kind::Glasses,   Pay::Coins, 35, "hero_mask"},
-  {"star_glasses",  "STAR GLASSES",  Kind::Glasses,   Pay::Stars, 6,  "star_glasses"},
+  {"round_glasses", "ROUND GLASSES", Kind::Glasses,   20, "round_glasses"},
+  {"sunglasses",    "SUNGLASSES",    Kind::Glasses,   25, "sunglasses"},
+  {"heart_glasses", "HEART GLASSES", Kind::Glasses,   30, "heart_glasses"},
+  {"swim_goggles",  "SWIM GOGGLES",  Kind::Glasses,   30, "swim_goggles"},
+  {"hero_mask",     "HERO MASK",     Kind::Glasses,   35, "hero_mask"},
+  {"star_glasses",  "STAR GLASSES",  Kind::Glasses,   50,  "star_glasses"},
   // Neck
-  {"bow_tie",       "BOW TIE",       Kind::Neck,      Pay::Coins, 15, "bow_tie"},
-  {"polka_bandana", "DOTTY BANDANA", Kind::Neck,      Pay::Coins, 20, "polka_bandana"},
-  {"striped_scarf", "STRIPY SCARF",  Kind::Neck,      Pay::Coins, 25, "striped_scarf"},
-  {"bell_collar",   "BELL COLLAR",   Kind::Neck,      Pay::Coins, 30, "bell_collar"},
-  {"flower_lei",    "FLOWER NECKLACE", Kind::Neck,    Pay::Coins, 30, "flower_lei"},
-  {"gold_medal",    "GOLD MEDAL",    Kind::Neck,      Pay::Stars, 10, "gold_medal"},
+  {"bow_tie",       "BOW TIE",       Kind::Neck,      15, "bow_tie"},
+  {"polka_bandana", "DOTTY BANDANA", Kind::Neck,      20, "polka_bandana"},
+  {"striped_scarf", "STRIPY SCARF",  Kind::Neck,      25, "striped_scarf"},
+  {"bell_collar",   "BELL COLLAR",   Kind::Neck,      30, "bell_collar"},
+  {"flower_lei",    "FLOWER NECKLACE", Kind::Neck,    30, "flower_lei"},
+  {"gold_medal",    "GOLD MEDAL",    Kind::Neck,      70, "gold_medal"},
   // Toys
-  {"yarn_ball",     "YARN BALL",     Kind::Toy,       Pay::Coins, 8,  "yarn_ball"},
-  {"rope_toy",      "ROPE TOY",      Kind::Toy,       Pay::Coins, 10, "rope_toy"},
-  {"rubber_duck",   "RUBBER DUCK",   Kind::Toy,       Pay::Coins, 12, "rubber_duck"},
-  {"beach_ball",    "BEACH BALL",    Kind::Toy,       Pay::Coins, 12, "beach_ball"},
-  {"spinning_top",  "SPINNING TOP",  Kind::Toy,       Pay::Coins, 14, "spinning_top"},
-  {"toy_blocks",    "BLOCKS",        Kind::Toy,       Pay::Coins, 15, "toy_blocks"},
-  {"toy_car",       "TOY CAR",       Kind::Toy,       Pay::Coins, 18, "toy_car"},
-  {"toy_drum",      "DRUM",          Kind::Toy,       Pay::Coins, 20, "toy_drum"},
-  {"toy_robot",     "TOY ROBOT",     Kind::Toy,       Pay::Stars, 6,  "toy_robot"},
+  {"yarn_ball",     "YARN BALL",     Kind::Toy,       8,  "yarn_ball"},
+  {"rope_toy",      "ROPE TOY",      Kind::Toy,       10, "rope_toy"},
+  {"rubber_duck",   "RUBBER DUCK",   Kind::Toy,       12, "rubber_duck"},
+  {"beach_ball",    "BEACH BALL",    Kind::Toy,       12, "beach_ball"},
+  {"spinning_top",  "SPINNING TOP",  Kind::Toy,       14, "spinning_top"},
+  {"toy_blocks",    "BLOCKS",        Kind::Toy,       15, "toy_blocks"},
+  {"toy_car",       "TOY CAR",       Kind::Toy,       18, "toy_car"},
+  {"toy_drum",      "DRUM",          Kind::Toy,       20, "toy_drum"},
+  {"toy_robot",     "TOY ROBOT",     Kind::Toy,       45,  "toy_robot"},
   // Furniture
-  {"rug",           "RUG",           Kind::Furniture, Pay::Coins, 25, "rug"},
-  {"potted_plant",  "PLANT",         Kind::Furniture, Pay::Coins, 30, "potted_plant"},
-  {"cactus",        "CACTUS",        Kind::Furniture, Pay::Coins, 30, "cactus"},
-  {"beanbag",       "BEANBAG",       Kind::Furniture, Pay::Coins, 40, "beanbag"},
-  {"pet_bed",       "PET BED",       Kind::Furniture, Pay::Coins, 45, "pet_bed"},
-  {"floor_lamp",    "LAMP",          Kind::Furniture, Pay::Coins, 45, "floor_lamp"},
-  {"toy_chest",     "TOY CHEST",     Kind::Furniture, Pay::Coins, 50, "toy_chest"},
-  {"armchair",      "ARMCHAIR",      Kind::Furniture, Pay::Coins, 60, "armchair"},
-  {"bookshelf",     "BOOKSHELF",     Kind::Furniture, Pay::Coins, 60, "bookshelf"},
-  {"fish_bowl",     "FISH BOWL",     Kind::Furniture, Pay::Stars, 12, "fish_bowl"},
-  {"telescope",     "TELESCOPE",     Kind::Furniture, Pay::Stars, 15, "telescope"},
-  {"trophy",        "TROPHY",        Kind::Furniture, Pay::Stars, 20, "trophy"},
+  {"rug",           "RUG",           Kind::Furniture, 25, "rug"},
+  {"potted_plant",  "PLANT",         Kind::Furniture, 30, "potted_plant"},
+  {"cactus",        "CACTUS",        Kind::Furniture, 30, "cactus"},
+  {"beanbag",       "BEANBAG",       Kind::Furniture, 40, "beanbag"},
+  {"pet_bed",       "PET BED",       Kind::Furniture, 45, "pet_bed"},
+  {"floor_lamp",    "LAMP",          Kind::Furniture, 45, "floor_lamp"},
+  {"toy_chest",     "TOY CHEST",     Kind::Furniture, 50, "toy_chest"},
+  {"armchair",      "ARMCHAIR",      Kind::Furniture, 60, "armchair"},
+  {"bookshelf",     "BOOKSHELF",     Kind::Furniture, 60, "bookshelf"},
+  {"fish_bowl",     "FISH BOWL",     Kind::Furniture, 80, "fish_bowl"},
+  {"telescope",     "TELESCOPE",     Kind::Furniture, 100, "telescope"},
+  {"trophy",        "TROPHY",        Kind::Furniture, 120, "trophy"},
 };
 constexpr int kCount = sizeof kItems / sizeof kItems[0];
 static_assert(kCount <= 64, "owned items are a 64-bit mask");
@@ -114,12 +108,10 @@ inline int countOfKind(Kind k, uint64_t owned = 0, bool onlyOwned = false) {
 }
 
 // Why an item can't be bought right now, or "" when it can.
-inline const char* buyBlock(int i, uint32_t coins, uint32_t stars, uint64_t owned) {
+inline const char* buyBlock(int i, uint32_t coins, uint64_t owned) {
   if (!valid(i)) return "PICK SOMETHING";
   if (owns(owned, i)) return "YOU HAVE IT";
-  const Item& it = kItems[i];
-  if (it.pay == Pay::Stars) return stars < it.price ? "NEED MORE STARS" : "";
-  return coins < it.price ? "NEED MORE COINS" : "";
+  return coins < kItems[i].price ? "NEED MORE COINS" : "";
 }
 
 // ── What is worn, out and placed ───────────────────────────────────────────

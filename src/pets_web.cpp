@@ -194,14 +194,12 @@ void handlePage() {
   }
   h += F("<button type='submit'>Save reminders</button></form>");
 
-  // Coins from games, stars from walking and care, and what was bought.
-  h += F("<form><h2 style='margin:0'>Coins, stars and shop</h2><p style='margin:4px 0 0;font-size:14px'>");
+  // Coins from games, walking and care, and what was bought.
+  h += F("<form><h2 style='margin:0'>Coins and shop</h2><p style='margin:4px 0 0;font-size:14px'>");
   h += plural(wallet::coins(), "coin", "coins");
-  h += F(" and ");
-  h += plural(wallet::stars(), "star", "stars");
   h += F(" saved (");
-  h += plural(wallet::starsEarned(), "star", "stars");
-  h += F(" earned in all). Stars come from the step goal, a happy pet and growing up. Bought: ");
+  h += plural(wallet::careCoins(), "coin", "coins");
+  h += F(" earned in all from walking, a happy pet and growing up; the rest come from games). Bought: ");
   bool any = false;
   for (int i = 0; i < shop::kCount; ++i) {
     if (!wallet::owns(i)) continue;

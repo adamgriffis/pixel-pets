@@ -618,7 +618,7 @@ void drawHome(M5Canvas& c, const View& v) {
     snprintf(n, sizeof n, "X%u", (unsigned)v.apples);  c.drawString(n, 24, iy + 5);
     snprintf(n, sizeof n, "X%u", (unsigned)v.berries); c.drawString(n, 68, iy + 5);
     snprintf(n, sizeof n, "X%u", (unsigned)v.fish);    c.drawString(n, 112, iy + 5);
-    walletBadges(c, v, kW - 8, iy + 2);
+    coinBadge(c, v.coins, kW - 8, iy + 2);
     setFont(c);
     // Daily walks: progress toward the next treat.
     const int sy = y + 94;
@@ -944,8 +944,8 @@ void showReminder(const char* text, uint32_t now) {
   animate(Anim::Greet, now);
 }
 
-void showStars(int n, uint32_t now) {
-  burst(Item::Star, (int)g_petX, kFeet - 110, n < 1 ? 3 : n * 3 > 12 ? 12 : n * 3, now);
+void showCoins(int n, uint32_t now) {
+  burst(Item::Coin, (int)g_petX, kFeet - 110, n < 5 ? 4 : n > 30 ? 12 : 4 + (n - 5) / 3, now);
   g_happyUntil = now + 1200;
 }
 

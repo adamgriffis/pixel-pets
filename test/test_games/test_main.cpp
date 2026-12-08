@@ -160,7 +160,7 @@ static std::string readFile(const char* path) {
 
 void test_player_text_has_no_typed_numbers() {
   static const char* const kFiles[] = {"src/ui/pixel_games.cpp", "src/ui/pixel_shop.cpp", "src/games_logic.h",
-                                      "src/shop_logic.h", "src/stars_logic.h"};
+                                      "src/shop_logic.h", "src/rewards_logic.h"};
   static const char* const kWords[] = {" ONE ", " TWO ", " THREE ", " FOUR ", " FIVE ", " TEN "};
   for (const char* path : kFiles) {
     const std::string raw = readFile(path);

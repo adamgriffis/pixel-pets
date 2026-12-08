@@ -8,8 +8,9 @@ namespace {
 
 // Bump kVersion when the layout or the meaning of a field changes. v1 (the
 // first shop: one hat, one toy, 32 items) is migrated; any other version is
-// dropped and the wallet starts empty.
-constexpr uint8_t kVersion = 2;
+// dropped and the wallet starts empty. (v2, with a separate star currency,
+// never left its branch.)
+constexpr uint8_t kVersion = 3;
 struct SavedV1 {
   char     magic[4];
   uint8_t  version;
@@ -24,11 +25,10 @@ struct Saved {
   uint8_t       version;
   uint8_t       pad[3];
   uint32_t      coins;
-  uint32_t      stars;
-  uint32_t      starsEarned;
+  uint32_t      careCoins;     // earned by walking and care, all time
   uint64_t      owned;
   shop::Loadout look;
-  stars::Book   book;
+  rewards::Book book;
   uint16_t      best[games::kCount];
 };
 Saved g{};
@@ -76,8 +76,7 @@ void begin() {
 }
 
 uint32_t coins() { return g.coins; }
-uint32_t stars() { return g.stars; }
-uint32_t starsEarned() { return g.starsEarned; }
+uint32_t careCoins() { return g.careCoins; }
 
 int gamePlayed(games::Id id, int score) {
   if ((int)id < 0 || (int)id >= games::kCount || score < 0) return 0;
@@ -95,10 +94,8 @@ uint64_t ownedMask() { return g.owned; }
 const shop::Loadout& loadout() { return g.look; }
 
 bool buy(int i) {
-  if (shop::buyBlock(i, g.coins, g.stars, g.owned)[0]) return false;
-  const shop::Item& it = shop::kItems[i];
-  if (it.pay == shop::Pay::Stars) g.stars -= it.price;
-  else g.coins -= it.price;
+  if (shop::buyBlock(i, g.coins, g.owned)[0]) return false;
+  g.coins -= shop::kItems[i].price;
   g.owned |= 1ull << i;
   shop::afterBuy(g.look, g.owned, i);
   save();
@@ -121,33 +118,27 @@ void putAway(int i) {
   if (shop::putAway(g.look, i)) save();
 }
 
-int starsForStepGoal(int32_t day, uint16_t streak) {
-  const int n = stars::forStepGoal(g.book, day, streak);
-  return addStars(n);
+int coinsForStepGoal(int32_t day, uint16_t streak) {
+  return addCoins(rewards::forStepGoal(g.book, day, streak));
 }
 
-int starsForHappy(int32_t day, int hour, bool isHappy) {
-  const stars::Book before = g.book;
-  const int n = stars::forHappy(g.book, day, hour, isHappy);
-  if (n) return addStars(n);
+int coinsForHappy(int32_t day, int hour, bool isHappy) {
+  const rewards::Book before = g.book;
+  const int n = rewards::forHappy(g.book, day, hour, isHappy);
+  if (n) return addCoins(n);
   if (memcmp(&before, &g.book, sizeof before) != 0) save();
   return 0;
 }
 
-int addStars(int n) {
+int addCoins(int n) {
   if (n <= 0) { if (n == 0) save(); return 0; }
-  g.stars = clampAdd(g.stars, n);
-  g.starsEarned = clampAdd(g.starsEarned, n);
+  g.coins = clampAdd(g.coins, n);
+  g.careCoins = clampAdd(g.careCoins, n);
   save();
   return n;
 }
 
 void adjust(int32_t delta) { g.coins = clampAdd(g.coins, delta); save(); }
-void adjustStars(int32_t delta) {
-  g.stars = clampAdd(g.stars, delta);
-  if (delta > 0) g.starsEarned = clampAdd(g.starsEarned, delta);
-  save();
-}
 
 void reset() { fresh(); save(); }
 

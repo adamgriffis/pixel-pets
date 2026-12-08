@@ -160,8 +160,8 @@ static Motion g_motion;
 constexpr uint16_t kStepsPerTreat = 500;
 static void incrementInventory(ForageItem t);
 static void changeHappiness(int delta, uint32_t now);
-static void queueStars(int n, const char* why, uint32_t now, uint32_t delayMs);
-static int32_t starDay();
+static void queueReward(int n, const char* why, uint32_t now, uint32_t delayMs);
+static int32_t rewardDay();
 
 // Each full kStepsPerTreat of today's walking earns a berry. Reaching the
 // parent's daily goal (step_goal.h) gets its own cheer.
@@ -178,7 +178,7 @@ static void onStepsCounted(uint16_t added, uint32_t now) {
     snprintf(msg, sizeof msg, "GOAL! %lu STEPS TODAY!", (unsigned long)steps::goal());
     pixel_app::say(msg, now, 5000);
     pixel_app::celebrateGoal(now);
-    queueStars(wallet::starsForStepGoal(starDay(), steps::streak()), "FOR WALKING", now, 5200);
+    queueReward(wallet::coinsForStepGoal(rewardDay(), steps::streak()), "FOR WALKING", now, 5200);
   } else {
     snprintf(msg, sizeof msg, "%lu STEPS! A TREAT!", (unsigned long)(total / kStepsPerTreat * kStepsPerTreat));
     pixel_app::say(msg, now, 4000);
@@ -4670,7 +4670,7 @@ static void warmEgg(uint32_t now) {
   pets::save();
   if (!growth::readyToHatch(p->g)) return;
   pets::hatch(*p, pets::localNow(), (uint32_t)esp_random());
-  queueStars(wallet::addStars(stars::forGrowth((uint8_t)growth::Stage::Baby)), "FOR HATCHING", now, 3000);
+  queueReward(wallet::addCoins(rewards::forGrowth((uint8_t)growth::Stage::Baby)), "FOR HATCHING", now, 3000);
   g_pet.persisted.needs = p->needs;
   g_naming = true;
   pixel_app::animate(pixel_app::Anim::Hatch, now);
@@ -4702,57 +4702,57 @@ static void pixelLifecycle(uint32_t now) {
     else snprintf(msg, sizeof msg, "%s IS GROWING UP!", nm);
     pixel_app::animate(pixel_app::Anim::GrowUp, now);
     pixel_app::say(msg, now, 4000);
-    queueStars(wallet::addStars(stars::forGrowth((uint8_t)p->g.stage)), "FOR GROWING UP", now, 4200);
+    queueReward(wallet::addCoins(rewards::forGrowth((uint8_t)p->g.stage)), "FOR GROWING UP", now, 4200);
     playSound(Sound::Excited);
   }
 }
 
-// ── Stars (stars_logic.h) ───────────────────────────────────────────────────
+// ── Care rewards (rewards_logic.h) ───────────────────────────────────────────────────
 // Each award gets its own line in the message strip once the strip is free,
 // so it doesn't hide the cheer that came with it.
-static char     g_starMsg[40] = "";
-static int      g_starCount = 0;
-static uint32_t g_starAt = 0;
+static char     g_rewardMsg[40] = "";
+static int      g_rewardCoins = 0;
+static uint32_t g_rewardAt = 0;
 
-static int32_t starDay() {
+static int32_t rewardDay() {
   const uint32_t ln = pets::localNow();
   return ln ? (int32_t)(ln / 86400u) : -1;
 }
 
-static void queueStars(int n, const char* why, uint32_t now, uint32_t delayMs) {
+static void queueReward(int n, const char* why, uint32_t now, uint32_t delayMs) {
   if (n <= 0) return;
-  snprintf(g_starMsg, sizeof g_starMsg, "+%d %s %s!", n, n == 1 ? "STAR" : "STARS", why);
-  g_starCount = n;
-  g_starAt = now + delayMs;
+  snprintf(g_rewardMsg, sizeof g_rewardMsg, "+%d %s %s!", n, n == 1 ? "COIN" : "COINS", why);
+  g_rewardCoins = n;
+  g_rewardAt = now + delayMs;
 }
 
-static void pixelStars(uint32_t now) {
-  if (g_starMsg[0] && (int32_t)(now - g_starAt) >= 0 && pixel_app::atHome() && !pixel_app::busy(now) && !g_naming) {
-    pixel_app::say(g_starMsg, now, 3500);
-    pixel_app::showStars(g_starCount, now);
+static void pixelRewards(uint32_t now) {
+  if (g_rewardMsg[0] && (int32_t)(now - g_rewardAt) >= 0 && pixel_app::atHome() && !pixel_app::busy(now) && !g_naming) {
+    pixel_app::say(g_rewardMsg, now, 3500);
+    pixel_app::showCoins(g_rewardCoins, now);
     playSound(Sound::Happy);
-    g_starMsg[0] = 0;
+    g_rewardMsg[0] = 0;
   }
-  // A happy pet, seen on the home screen, earns a star once per part of the day.
+  // A happy pet, seen on the home screen, earns coins once per part of the day.
   static uint32_t lastCheck = 0;
   if (now - lastCheck < 5000) return;
   lastCheck = now;
   pets::Pet* p = pets::active();
   const uint32_t ln = pets::localNow();
-  if (!p || !ln || p->g.stage == growth::Stage::Egg || !pixel_app::atHome() || g_naming || g_starMsg[0]) return;
+  if (!p || !ln || p->g.stage == growth::Stage::Egg || !pixel_app::atHome() || g_naming || g_rewardMsg[0]) return;
   if (g_pet.face == Face::Sleeping || g_pet.face == Face::Sleepy) return;
   const Needs& n = g_pet.persisted.needs;
   const bool sick = isDirty() && n.happiness < 30;
-  const bool ok = stars::happy(n.happiness, n.energy, n.fullness, sick);
-  const int got = wallet::starsForHappy(starDay(), (int)(ln % 86400u / 3600u), ok);
-  queueStars(got, "FOR A HAPPY PET", now, 0);
+  const bool ok = rewards::happy(n.happiness, n.energy, n.fullness, sick);
+  const int got = wallet::coinsForHappy(rewardDay(), (int)(ln % 86400u / 3600u), ok);
+  queueReward(got, "FOR A HAPPY PET", now, 0);
 }
 
 // Once a day, the first time the pet is awake on the home screen, it tells
 // a new fact about its species.
 static void pixelDaily(uint32_t now) {
   static uint32_t lastCheck = 0;
-  pixelStars(now);
+  pixelRewards(now);
   if (now - lastCheck < 1000 || now < 8000) return;
   lastCheck = now;
   const int32_t day = localDayId();
@@ -4888,7 +4888,6 @@ static pixel_app::View pixelView(uint32_t now) {
   v.stepGoal      = steps::goal();
   v.stepStreak    = steps::streak();
   v.coins         = wallet::coins();
-  v.stars         = wallet::stars();
   v.ownedMask     = wallet::ownedMask();
   v.look          = wallet::loadout();
   v.note          = notes::note();

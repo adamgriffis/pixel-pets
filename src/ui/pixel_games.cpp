@@ -851,7 +851,7 @@ void miniLeave() {
 void drawGameMenu(M5Canvas& c, const View& v) {
   c.fillScreen(lgfx::color565(0xE4, 0xEE, 0xFF));
   header(c, "GAMES");
-  walletBadges(c, v, kW - 6, 6);
+  coinBadge(c, v.coins, kW - 6, 6);
   for (int i = 0; i < kTiles; ++i) {
     int x, y;
     tileRect(i, x, y);

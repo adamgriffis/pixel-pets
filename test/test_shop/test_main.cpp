@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string>
 #include "../src/shop_logic.h"
-#include "../src/stars_logic.h"
+#include "../src/rewards_logic.h"
 #include "../src/wear_anchors.h"
 
 using namespace shop;
@@ -59,12 +59,6 @@ void test_each_tab_fits_its_grids() {
     TEST_ASSERT_TRUE(countOfKind((Kind)k) >= 1);
     TEST_ASSERT_TRUE(countOfKind((Kind)k) <= 15);
   }
-  // Each tab has at least one star item, so stars always have a use.
-  for (int k = 0; k < kKinds; ++k) {
-    bool star = false;
-    for (int i = 0; i < kCount; ++i) if (kItems[i].kind == (Kind)k && kItems[i].pay == Pay::Stars) star = true;
-    TEST_ASSERT_TRUE_MESSAGE(star, tabName((Kind)k));
-  }
 }
 
 void test_nth_of_kind_and_owned_filter() {
@@ -77,16 +71,13 @@ void test_nth_of_kind_and_owned_filter() {
 }
 
 // ── Buying ───────────────────────────────────────────────────────────────
-void test_buy_block_coins_and_stars() {
-  const int hat = find("party_hat"), wiz = find("wizard_hat");
-  TEST_ASSERT_EQUAL_STRING("", buyBlock(hat, kItems[hat].price, 0, 0));
-  TEST_ASSERT_EQUAL_STRING("NEED MORE COINS", buyBlock(hat, kItems[hat].price - 1, 999, 0));
-  TEST_ASSERT_EQUAL_STRING("YOU HAVE IT", buyBlock(hat, 999, 999, bit(hat)));
-  TEST_ASSERT_EQUAL_STRING("PICK SOMETHING", buyBlock(-1, 999, 999, 0));
-  TEST_ASSERT_EQUAL_STRING("PICK SOMETHING", buyBlock(kCount, 999, 999, 0));
-  // Star items ignore coins.
-  TEST_ASSERT_EQUAL_STRING("NEED MORE STARS", buyBlock(wiz, 99999, kItems[wiz].price - 1, 0));
-  TEST_ASSERT_EQUAL_STRING("", buyBlock(wiz, 0, kItems[wiz].price, 0));
+void test_buy_block_reasons() {
+  const int hat = find("party_hat");
+  TEST_ASSERT_EQUAL_STRING("", buyBlock(hat, kItems[hat].price, 0));
+  TEST_ASSERT_EQUAL_STRING("NEED MORE COINS", buyBlock(hat, kItems[hat].price - 1, 0));
+  TEST_ASSERT_EQUAL_STRING("YOU HAVE IT", buyBlock(hat, 999, bit(hat)));
+  TEST_ASSERT_EQUAL_STRING("PICK SOMETHING", buyBlock(-1, 999, 0));
+  TEST_ASSERT_EQUAL_STRING("PICK SOMETHING", buyBlock(kCount, 999, 0));
 }
 
 void test_after_buy_wears_puts_out_or_places() {
@@ -190,60 +181,62 @@ void test_v1_save_migrates() {
   TEST_ASSERT_EQUAL_INT(-1, m.hat);
 }
 
-// ── Stars ────────────────────────────────────────────────────────────────
-void test_step_goal_stars_once_a_day_with_streak_bonus() {
-  stars::Book b;
-  TEST_ASSERT_EQUAL_INT(stars::kGoalStars, stars::forStepGoal(b, 100, 1));
-  TEST_ASSERT_EQUAL_INT(0, stars::forStepGoal(b, 100, 1));     // same day
-  TEST_ASSERT_EQUAL_INT(0, stars::forStepGoal(b, -1, 1));      // clock unknown
-  TEST_ASSERT_EQUAL_INT(stars::kGoalStars + stars::kStreakBonus, stars::forStepGoal(b, 101, stars::kStreakEvery));
-  TEST_ASSERT_EQUAL_INT(stars::kGoalStars + stars::kStreakBonus, stars::forStepGoal(b, 102, 2 * stars::kStreakEvery));
-  TEST_ASSERT_EQUAL_INT(stars::kGoalStars, stars::forStepGoal(b, 103, stars::kStreakEvery + 1));
-  TEST_ASSERT_EQUAL_INT(stars::stepGoalWorth(stars::kStreakEvery), stars::kGoalStars + stars::kStreakBonus);
+// ── Care and walking rewards ─────────────────────────────────────────────
+void test_step_goal_pays_once_a_day_with_streak_bonus() {
+  using namespace rewards;
+  Book b;
+  TEST_ASSERT_EQUAL_INT(kGoalCoins, forStepGoal(b, 100, 1));
+  TEST_ASSERT_EQUAL_INT(0, forStepGoal(b, 100, 1));     // same day
+  TEST_ASSERT_EQUAL_INT(0, forStepGoal(b, -1, 1));      // clock unknown
+  TEST_ASSERT_EQUAL_INT(kGoalCoins + kStreakBonus, forStepGoal(b, 101, kStreakEvery));
+  TEST_ASSERT_EQUAL_INT(kGoalCoins + kStreakBonus, forStepGoal(b, 102, 2 * kStreakEvery));
+  TEST_ASSERT_EQUAL_INT(kGoalCoins, forStepGoal(b, 103, kStreakEvery + 1));
+  TEST_ASSERT_EQUAL_INT(kGoalCoins + kStreakBonus, stepGoalWorth(kStreakEvery));
 }
 
-void test_happy_stars_once_per_part_of_day() {
-  stars::Book b;
-  TEST_ASSERT_EQUAL_INT(0, stars::forHappy(b, 5, 9, false));   // not happy
-  TEST_ASSERT_EQUAL_INT(1, stars::forHappy(b, 5, 9, true));
-  TEST_ASSERT_EQUAL_INT(0, stars::forHappy(b, 5, 11, true));   // same morning
-  TEST_ASSERT_EQUAL_INT(1, stars::forHappy(b, 5, 13, true));
-  TEST_ASSERT_EQUAL_INT(1, stars::forHappy(b, 5, 18, true));
-  TEST_ASSERT_EQUAL_INT(0, stars::forHappy(b, 5, 23, true));   // night
-  TEST_ASSERT_EQUAL_INT(0, stars::forHappy(b, 5, 3, true));
-  TEST_ASSERT_EQUAL_INT(1, stars::forHappy(b, 6, 7, true));    // new day
-  // Most a day can pay.
-  stars::Book c;
+void test_happy_pays_once_per_part_of_day() {
+  using namespace rewards;
+  Book b;
+  TEST_ASSERT_EQUAL_INT(0, forHappy(b, 5, 9, false));   // not happy
+  TEST_ASSERT_EQUAL_INT(kHappyCoins, forHappy(b, 5, 9, true));
+  TEST_ASSERT_EQUAL_INT(0, forHappy(b, 5, 11, true));   // same morning
+  TEST_ASSERT_EQUAL_INT(kHappyCoins, forHappy(b, 5, 13, true));
+  TEST_ASSERT_EQUAL_INT(kHappyCoins, forHappy(b, 5, 18, true));
+  TEST_ASSERT_EQUAL_INT(0, forHappy(b, 5, 23, true));   // night
+  TEST_ASSERT_EQUAL_INT(0, forHappy(b, 5, 3, true));
+  TEST_ASSERT_EQUAL_INT(kHappyCoins, forHappy(b, 6, 7, true));    // new day
+  Book c;
   int total = 0;
-  for (int h = 0; h < 24; ++h) total += stars::forHappy(c, 9, h, true);
-  TEST_ASSERT_EQUAL_INT(stars::kParts * stars::kHappyStars, total);
+  for (int h = 0; h < 24; ++h) total += forHappy(c, 9, h, true);
+  TEST_ASSERT_EQUAL_INT(kParts * kHappyCoins, total);
 }
 
 void test_happy_needs_every_meter() {
-  const int L = stars::kHappyLevel;
-  TEST_ASSERT_TRUE(stars::happy(L, L, L, false));
-  TEST_ASSERT_FALSE(stars::happy(L, L, L, true));
-  TEST_ASSERT_FALSE(stars::happy(L - 1, 100, 100, false));
-  TEST_ASSERT_FALSE(stars::happy(100, L - 1, 100, false));
-  TEST_ASSERT_FALSE(stars::happy(100, 100, L - 1, false));
+  using namespace rewards;
+  const int L = kHappyLevel;
+  TEST_ASSERT_TRUE(happy(L, L, L, false));
+  TEST_ASSERT_FALSE(happy(L, L, L, true));
+  TEST_ASSERT_FALSE(happy(L - 1, 100, 100, false));
+  TEST_ASSERT_FALSE(happy(100, L - 1, 100, false));
+  TEST_ASSERT_FALSE(happy(100, 100, L - 1, false));
 }
 
-void test_growth_stars_grow_with_the_stage() {
-  TEST_ASSERT_EQUAL_INT(0, stars::forGrowth(0));
-  TEST_ASSERT_TRUE(stars::forGrowth(1) > 0);
-  TEST_ASSERT_TRUE(stars::forGrowth(2) > stars::forGrowth(1));
-  TEST_ASSERT_TRUE(stars::forGrowth(3) > stars::forGrowth(2));
-  TEST_ASSERT_EQUAL_INT(0, stars::forGrowth(4));
+void test_growth_pays_more_each_stage() {
+  using namespace rewards;
+  TEST_ASSERT_EQUAL_INT(0, forGrowth(0));
+  TEST_ASSERT_TRUE(forGrowth(1) > 0);
+  TEST_ASSERT_TRUE(forGrowth(2) > forGrowth(1));
+  TEST_ASSERT_TRUE(forGrowth(3) > forGrowth(2));
+  TEST_ASSERT_EQUAL_INT(0, forGrowth(4));
 }
 
-// The cheapest star item is reachable in a few days of care alone.
-void test_star_prices_are_reachable() {
-  const int perDay = stars::kGoalStars + stars::kParts * stars::kHappyStars;
-  int cheapest = 9999;
-  for (int i = 0; i < kCount; ++i) if (kItems[i].pay == Pay::Stars && kItems[i].price < cheapest) cheapest = kItems[i].price;
-  TEST_ASSERT_TRUE(cheapest <= perDay * 2);
-  for (int i = 0; i < kCount; ++i)
-    if (kItems[i].pay == Pay::Stars) TEST_ASSERT_TRUE_MESSAGE(kItems[i].price <= perDay * 7, kItems[i].id);
+// A kid who only walks and cares (no games) can still buy anything within
+// a week, and a day of care is worth a few games, not more than every game.
+void test_prices_fit_the_earn_rates() {
+  using namespace rewards;
+  const int careDay = kGoalCoins + kParts * kHappyCoins;
+  for (int i = 0; i < kCount; ++i) TEST_ASSERT_TRUE_MESSAGE(kItems[i].price <= careDay * 7, kItems[i].id);
+  TEST_ASSERT_TRUE(careDay <= 3 * 10);   // games pay up to 10 each
 }
 
 // ── Anchors ──────────────────────────────────────────────────────────────
@@ -275,18 +268,18 @@ int main() {
   RUN_TEST(test_every_item_has_art_in_its_atlas);
   RUN_TEST(test_each_tab_fits_its_grids);
   RUN_TEST(test_nth_of_kind_and_owned_filter);
-  RUN_TEST(test_buy_block_coins_and_stars);
+  RUN_TEST(test_buy_block_reasons);
   RUN_TEST(test_after_buy_wears_puts_out_or_places);
   RUN_TEST(test_one_of_each_wearable);
   RUN_TEST(test_toys_swap_oldest_out);
   RUN_TEST(test_place_moves_and_replaces);
   RUN_TEST(test_sanitize_drops_bad_entries);
   RUN_TEST(test_v1_save_migrates);
-  RUN_TEST(test_step_goal_stars_once_a_day_with_streak_bonus);
-  RUN_TEST(test_happy_stars_once_per_part_of_day);
+  RUN_TEST(test_step_goal_pays_once_a_day_with_streak_bonus);
+  RUN_TEST(test_happy_pays_once_per_part_of_day);
   RUN_TEST(test_happy_needs_every_meter);
-  RUN_TEST(test_growth_stars_grow_with_the_stage);
-  RUN_TEST(test_star_prices_are_reachable);
+  RUN_TEST(test_growth_pays_more_each_stage);
+  RUN_TEST(test_prices_fit_the_earn_rates);
   RUN_TEST(test_every_species_has_an_anchor);
   return UNITY_END();
 }

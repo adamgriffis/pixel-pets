@@ -65,9 +65,8 @@ struct View {
   uint16_t       stepsPerTreat;
   uint32_t       stepGoal;       // parent's daily goal, 0 = off (no ring)
   uint16_t       stepStreak;     // days in a row the goal was met
-  // Coins, stars and the shop (wallet.h, shop_logic.h).
+  // Coins and the shop (wallet.h, shop_logic.h).
   uint32_t       coins;
-  uint32_t       stars;
   uint64_t       ownedMask;      // bit i = shop::kItems[i] is owned
   shop::Loadout  look;           // worn, out on the floor, placed in the room
   // Motion, for the tilt and shake games. Gravity in g along the screen's
@@ -142,8 +141,8 @@ void    animate(Anim a, uint32_t now, int item = 0);
 bool    busy(uint32_t now);      // an animation is running
 // Stars from the step ring and a happy hop: today's step goal was reached.
 void    celebrateGoal(uint32_t now);
-// Stars just earned: a shower of n stars over the pet.
-void    showStars(int n, uint32_t now);
+// Coins just earned by walking or care: a shower of coins over the pet.
+void    showCoins(int n, uint32_t now);
 // A reminder card from a parent's chore list ("BRUSH TEETH").
 void    showReminder(const char* text, uint32_t now);
 // A card the pet "tells" over the home scene; a tap closes it.

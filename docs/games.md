@@ -31,27 +31,27 @@ shows the same number the wallet adds.
 - Tug uses `msgType` 8 on the shared 16-byte "GOOG" packet (`src/tug_link.*`).
   It looks for a partner with broadcasts, then sends tap counts by unicast.
 
-## Shop, My Stuff, coins and stars
+## Shop, My Stuff and coins
 
 Rules: `src/shop_logic.h` (items, prices, where things go) and
-`src/stars_logic.h` (star awards), tested in `test/test_shop`. Screens:
-`src/ui/pixel_shop.cpp`. Save: `src/wallet.*`.
+`src/rewards_logic.h` (coins for walking and care), tested in
+`test/test_shop`. Screens: `src/ui/pixel_shop.cpp`. Save: `src/wallet.*`.
 
-### Two currencies
+### One currency: coins
 
-- **Coins** come from the mini-games (`games::coinsFor()`, at most 10 a game).
-- **Stars** come from looking after the pet and walking. They never convert
-  to or from coins, so a star item can only be earned by care.
+There is one shop and one currency. Coins come from:
 
-| How | Stars | Limit |
+| How | Coins | Limit |
 |---|---|---|
-| Daily step goal met | `kGoalStars` (1), plus `kStreakBonus` (2) on every 7th day of a streak | once a day |
-| Pet seen on the home screen with every meter at 60 or more, not sick | `kHappyStars` (1) | once each morning (6-11), afternoon (12-16), evening (17-20) |
-| Hatching / becoming a kid / becoming an adult | 2 / 3 / 5 | once per pet per stage |
+| A finished mini-game | `games::coinsFor()`, up to 10 | each game |
+| Daily step goal met | `kGoalCoins` (10), plus `kStreakBonus` (10) on every 7th day of a streak | once a day |
+| Pet seen on the home screen with every meter at 60 or more, not sick | `kHappyCoins` (5) | once each morning (6-11), afternoon (12-16), evening (17-20) |
+| Hatching / becoming a kid / becoming an adult | 10 / 20 / 30 | once per pet per stage |
 
-So a well-cared-for pet with a walking kid earns up to 4 stars a day. Each
-tab has at least one star item (6 to 20 stars); the test checks the cheapest
-takes at most two good days and the dearest at most a week.
+Walking and care pay up to 25 coins a day, about as much as three good
+games. Items cost 8 to 120 coins. The dearest few (wizard hat, star glasses,
+gold medal, toy robot, fish bowl, telescope, trophy) cost 45 to 120. The test
+checks that a kid who only walks and cares can buy any item within a week.
 
 ### Items (50)
 
@@ -88,8 +88,9 @@ a thing, then tap a spot; tap its spot again to put it away.
 
 ### Save
 
-NVS `wallet`/`w`, version 2: coins, stars, stars earned, the 64-bit owned
-mask, the loadout, the star book (what was paid today) and best scores.
+NVS `wallet`/`w`, version 3: coins, coins earned by walking and care, the
+64-bit owned mask, the loadout, the reward book (what was paid today) and
+best scores.
 Version 1 blobs are migrated (coins, items, worn hat, toy out, best scores
 carry over). Anything else starts empty.
 
@@ -102,8 +103,8 @@ carry over). Anything else starts empty.
   tapped. NVS `notes`/`n`.
 - **Reminders**: up to 4, with a time and weekdays. One shows once a day,
   at its time or up to 30 minutes later, when the pet is on the home screen.
-- **Coins, stars and shop**: the coin and star counts, stars earned in all,
-  and what was bought.
+- **Coins and shop**: the coin count, coins earned by walking and care, and
+  what was bought.
 
-In the simulator, the page's Note box, "Remind: brush teeth", "+20 coins"
-and "+5 stars" buttons stand in for the parent page.
+In the simulator, the page's Note box, "Remind: brush teeth" and "+20 coins"
+buttons stand in for the parent page.

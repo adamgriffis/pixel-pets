@@ -1,10 +1,9 @@
 // The shop (Screen::Shop) and My Stuff (Screen::Stuff). Five tabs, one per
 // shop::Kind: hats, glasses ("EYES"), neckwear, toys and room furniture.
-// Things cost coins (from games) or stars (from walking and care). Rules and
-// prices are in shop_logic.h and stars_logic.h; the wallet is wallet.h.
+// Everything costs coins, earned by games, walking and care. Rules and
+// prices are in shop_logic.h; the wallet is wallet.h.
 #include "pixel_internal.h"
 #include "../shop_logic.h"
-#include "../stars_logic.h"
 #include "../wear_anchors.h"
 #include "../packs.h"
 #include <stdio.h>
@@ -70,16 +69,15 @@ int badge(M5Canvas& c, Item icon, uint32_t n, int right, int y) {
   return right - w - 19;
 }
 
-// Price under a tile: coin or star icon and the number.
+// Price under a tile: coin icon and the number.
 void price(M5Canvas& c, const View& v, int i, int cx, int y) {
   const shop::Item& it = shop::kItems[i];
-  const bool stars = it.pay == shop::Pay::Stars;
-  const bool afford = (stars ? v.stars : v.coins) >= it.price;
+  const bool afford = v.coins >= it.price;
   char s[8];
   snprintf(s, sizeof s, "%u", (unsigned)it.price);
   setFont(c, true);
   const int w = c.textWidth(s) + 12;
-  pixel_art::drawItem(c, stars ? Item::Star : Item::Coin, cx - w / 2 + 4, y, 1);
+  pixel_art::drawItem(c, Item::Coin, cx - w / 2 + 4, y, 1);
   label(c, s, cx - w / 2 + 12, y, middle_left, true, afford ? kInk : kTileDim);
 }
 
@@ -115,7 +113,7 @@ const char* actLabel(const View& v, int i, char* buf, size_t n) {
   switch (actFor(v, i)) {
     case Act::Buy:
       snprintf(buf, n, "BUY: %u %s", (unsigned)it.price,
-               it.pay == shop::Pay::Stars ? (it.price == 1 ? "STAR" : "STARS") : (it.price == 1 ? "COIN" : "COINS"));
+               it.price == 1 ? "COIN" : "COINS");
       return buf;
     case Act::Use:   return it.kind == Kind::Toy ? "PUT OUT" : "WEAR";
     case Act::Away:  return it.kind == Kind::Toy ? "PUT AWAY" : "TAKE OFF";
@@ -167,18 +165,6 @@ void drawShopArt(M5Canvas& c, int i, int cx, int cy, int scale) {
   const int s = it.kind == Kind::Toy ? scale * 2 : scale;
   const int size = cell * s;
   pixel_art::drawAtlasQ(c, a, idx, cx - size / 2, cy - size / 2, s * 4);
-}
-
-void starBadge(M5Canvas& c, uint32_t stars, int right, int y) {
-  badge(c, Item::Star, stars, right, y);
-  c.setTextDatum(top_left);
-}
-
-int walletBadges(M5Canvas& c, const View& v, int right, int y) {
-  const int left = badge(c, Item::Coin, v.coins, right, y);
-  const int l2 = badge(c, Item::Star, v.stars, left - 2, y);
-  c.setTextDatum(top_left);
-  return l2;
 }
 
 void coinBadge(M5Canvas& c, uint32_t coins, int right, int y) {
@@ -263,7 +249,7 @@ void shopReset() { g_shopTab = Kind::Hat; g_shopSel = shop::nthOfKind(Kind::Hat,
 void drawShop(M5Canvas& c, const View& v) {
   c.fillScreen(kShopBg);
   header(c, "SHOP");
-  walletBadges(c, v, kW - 6, 6);
+  coinBadge(c, v.coins, kW - 6, 6);
   drawTabs(c, g_shopTab);
   const int n = shop::countOfKind(g_shopTab);
   for (int k = 0; k < n; ++k) {
@@ -271,9 +257,8 @@ void drawShop(M5Canvas& c, const View& v) {
     int x, y;
     shopTile(k, x, y);
     const bool sel = i == g_shopSel;
-    const bool star = shop::kItems[i].pay == shop::Pay::Stars;
     c.fillRect(x + 2, y + 2, kShopTileW, kShopTileH, kInk);
-    c.fillRect(x, y, kShopTileW, kShopTileH, sel ? kPick : star ? lgfx::color565(255, 250, 200) : kWhite);
+    c.fillRect(x, y, kShopTileW, kShopTileH, sel ? kPick : kWhite);
     c.drawRect(x, y, kShopTileW, kShopTileH, kInk);
     if (sel) c.drawRect(x + 1, y + 1, kShopTileW - 2, kShopTileH - 2, kInk);
     drawShopArt(c, i, x + kShopTileW / 2, y + 18, 1);
@@ -289,7 +274,7 @@ void drawShop(M5Canvas& c, const View& v) {
   drawShopArt(c, g_shopSel, 30, kPanelY + 32, 1);
   label(c, it.name, 62, kPanelY + 12, middle_left);
   char buf[24];
-  const char* why = owned(v, g_shopSel) ? "" : shop::buyBlock(g_shopSel, v.coins, v.stars, v.ownedMask);
+  const char* why = owned(v, g_shopSel) ? "" : shop::buyBlock(g_shopSel, v.coins, v.ownedMask);
   button(c, 62, kPanelY + 24, 104, 26, actLabel(v, g_shopSel, buf, sizeof buf), false, !why[0]);
   button(c, 172, kPanelY + 24, 62, 26, "MY STUFF");
   if (why[0]) {
@@ -297,7 +282,7 @@ void drawShop(M5Canvas& c, const View& v) {
   } else if (toastShowing(v.now)) {
     label(c, g_toast, 62, kPanelY + 60, middle_left, true, kHeart);
   } else if (!owned(v, g_shopSel)) {
-    label(c, it.pay == shop::Pay::Stars ? "WALK AND CARE TO EARN STARS" : "PLAY GAMES TO EARN COINS",
+    label(c, "PLAY, WALK AND CARE FOR COINS",
           62, kPanelY + 60, middle_left, false);
   }
 }
@@ -323,7 +308,7 @@ Command touchShop(M5Canvas& c, const View& v, int x, int y, bool wasPressed) {
   if (!inside(x, y, 62, kPanelY + 24, 104, 26) || !shop::valid(g_shopSel)) return out;
   switch (actFor(v, g_shopSel)) {
     case Act::Buy:
-      if (shop::buyBlock(g_shopSel, v.coins, v.stars, v.ownedMask)[0]) return out;
+      if (shop::buyBlock(g_shopSel, v.coins, v.ownedMask)[0]) return out;
       out = {Cmd::ShopBuy, g_shopSel};
       boughtToast(v, g_shopSel);
       break;
@@ -392,7 +377,7 @@ void stuffReset(Kind tab, int sel, bool fromShop) {
 void drawStuff(M5Canvas& c, const View& v) {
   c.fillScreen(kStuffBg);
   header(c, "MY STUFF");
-  walletBadges(c, v, kW - 6, 6);
+  coinBadge(c, v.coins, kW - 6, 6);
   drawTabs(c, g_stuffTab);
 
   // Preview: the pet in its outfit, or the room's three spots.
