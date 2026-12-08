@@ -127,6 +127,7 @@ bool loadPersisted(Persisted& out) {
     out.languageChosen     = nvs.getUChar("lcs", 0);
     out.sessionLimitMin    = nvs.getUChar("slim", 30);
     out.totalPlayMin       = nvs.getUInt ("tpm",  0);
+    out.needsAt            = nvs.getUInt ("ndt",  0);
     out.sportLastDay.year  = nvs.getUShort("spLY", 0);
     out.sportLastDay.month = nvs.getUChar ("spLM", 0);
     out.sportLastDay.day   = nvs.getUChar ("spLD", 0);
@@ -181,6 +182,7 @@ void savePersisted(const Persisted& p) {
   nvs.putUChar ("lcs",   p.languageChosen);
   nvs.putUChar ("slim",  p.sessionLimitMin);
   nvs.putUInt  ("tpm",   p.totalPlayMin);
+  nvs.putUInt  ("ndt",   p.needsAt);
   nvs.putUShort("spLY",  p.sportLastDay.year);
   nvs.putUChar ("spLM",  p.sportLastDay.month);
   nvs.putUChar ("spLD",  p.sportLastDay.day);

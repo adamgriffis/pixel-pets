@@ -157,6 +157,15 @@ void releaseFrame(const FrameView& fv) {
     if (fv.handle) esp_camera_fb_return((camera_fb_t*)fv.handle);
 }
 
+bool encodeJpeg(const uint16_t* rgb565, int width, int height,
+                uint8_t** out_data, size_t* out_len) {
+    if (!rgb565 || !out_data || !out_len) return false;
+    *out_data = nullptr;
+    *out_len  = 0;
+    return fmt2jpg((uint8_t*)rgb565, (size_t)width * height * 2, width, height,
+                   PIXFORMAT_RGB565, 12, out_data, out_len);
+}
+
 bool captureJpeg(uint8_t** out_data, size_t* out_len) {
     if (!g_inited || !out_data || !out_len) return false;
     *out_data = nullptr;

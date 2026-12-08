@@ -1,0 +1,265 @@
+{
+  "cell": 64,
+  "states": {
+    "idle": 4,
+    "happy": 2,
+    "hungry": 2,
+    "sleeping": 2,
+    "sick": 2,
+    "eating": 4,
+    "playing": 4,
+    "bath": 2,
+    "laughing": 2,
+    "walk": 4,
+    "sad": 2
+  },
+  "pets": {
+    "gray_wolf": {
+      "name": "Gray wolf",
+      "sheet": "gray_wolf.png",
+      "egg": "eggs/wolf.png",
+      "nest": "eggs/nest.png",
+      "morphs": [
+        {
+          "name": "Gray",
+          "weight": 60
+        },
+        {
+          "name": "Black",
+          "weight": 20,
+          "sheet": "morphs/gray_wolf/black.png"
+        },
+        {
+          "name": "Timber",
+          "weight": 20,
+          "sheet": "morphs/gray_wolf/timber.png"
+        }
+      ]
+    },
+    "red_wolf": {
+      "name": "Red wolf",
+      "sheet": "red_wolf.png",
+      "egg": "eggs/wolf.png",
+      "nest": "eggs/nest.png",
+      "morphs": [
+        {
+          "name": "Red",
+          "weight": 60
+        },
+        {
+          "name": "Brown",
+          "weight": 22,
+          "sheet": "morphs/red_wolf/brown.png"
+        },
+        {
+          "name": "Tawny",
+          "weight": 18,
+          "sheet": "morphs/red_wolf/tawny.png"
+        }
+      ]
+    },
+    "arctic_wolf": {
+      "name": "Arctic wolf",
+      "sheet": "arctic_wolf.png",
+      "egg": "eggs/wolf.png",
+      "nest": "eggs/nest.png",
+      "morphs": [
+        {
+          "name": "White",
+          "weight": 60
+        },
+        {
+          "name": "Cream",
+          "weight": 25,
+          "sheet": "morphs/arctic_wolf/cream.png"
+        },
+        {
+          "name": "Silver",
+          "weight": 15,
+          "sheet": "morphs/arctic_wolf/silver.png"
+        }
+      ]
+    },
+    "leafcutter_ant": {
+      "name": "Leafcutter ant",
+      "sheet": "leafcutter_ant.png",
+      "egg": "eggs/ant.png",
+      "nest": "eggs/nest.png",
+      "morphs": [
+        {
+          "name": "Red",
+          "weight": 60
+        },
+        {
+          "name": "Mahogany",
+          "weight": 22,
+          "sheet": "morphs/leafcutter_ant/mahogany.png"
+        },
+        {
+          "name": "Amber",
+          "weight": 18,
+          "sheet": "morphs/leafcutter_ant/amber.png"
+        }
+      ]
+    },
+    "garden_ant": {
+      "name": "Garden ant",
+      "sheet": "garden_ant.png",
+      "egg": "eggs/ant.png",
+      "nest": "eggs/nest.png",
+      "morphs": [
+        {
+          "name": "Black",
+          "weight": 60
+        },
+        {
+          "name": "Brown",
+          "weight": 22,
+          "sheet": "morphs/garden_ant/brown.png"
+        },
+        {
+          "name": "Red",
+          "weight": 18,
+          "sheet": "morphs/garden_ant/red.png"
+        }
+      ]
+    },
+    "bearded_dragon": {
+      "name": "Bearded dragon",
+      "sheet": "bearded_dragon.png",
+      "egg": "eggs/dragon.png",
+      "nest": "eggs/nest.png",
+      "morphs": [
+        {
+          "name": "Orange",
+          "weight": 55
+        },
+        {
+          "name": "Red",
+          "weight": 18,
+          "sheet": "morphs/bearded_dragon/red.png"
+        },
+        {
+          "name": "Citrus",
+          "weight": 17,
+          "sheet": "morphs/bearded_dragon/citrus.png"
+        },
+        {
+          "name": "Pale",
+          "weight": 10,
+          "sheet": "morphs/bearded_dragon/hypo.png"
+        }
+      ]
+    },
+    "bufflehead_duck": {
+      "name": "Bufflehead duck",
+      "sheet": "bufflehead_duck.png",
+      "egg": "eggs/duck.png",
+      "nest": "eggs/nest.png",
+      "morphs": [
+        {
+          "name": "Male",
+          "weight": 60
+        },
+        {
+          "name": "Female",
+          "weight": 25,
+          "sheet": "morphs/bufflehead_duck/female.png"
+        },
+        {
+          "name": "Eclipse",
+          "weight": 15,
+          "sheet": "morphs/bufflehead_duck/eclipse.png"
+        }
+      ]
+    },
+    "prairie_dog": {
+      "name": "Prairie dog",
+      "sheet": "prairie_dog.png",
+      "egg": "eggs/prairie_dog.png",
+      "nest": "eggs/nest.png",
+      "morphs": [
+        {
+          "name": "Tan",
+          "weight": 60
+        },
+        {
+          "name": "Sandy",
+          "weight": 22,
+          "sheet": "morphs/prairie_dog/sandy.png"
+        },
+        {
+          "name": "Cinnamon",
+          "weight": 18,
+          "sheet": "morphs/prairie_dog/cinnamon.png"
+        }
+      ]
+    },
+    "triceratops": {
+      "name": "Triceratops",
+      "sheet": "triceratops.png",
+      "egg": "eggs/dino.png",
+      "nest": "eggs/nest.png",
+      "morphs": [
+        {
+          "name": "Green",
+          "weight": 60
+        },
+        {
+          "name": "Brown",
+          "weight": 22,
+          "sheet": "morphs/triceratops/brown.png"
+        },
+        {
+          "name": "Gray",
+          "weight": 18,
+          "sheet": "morphs/triceratops/gray.png"
+        }
+      ]
+    },
+    "velociraptor": {
+      "name": "Velociraptor",
+      "sheet": "velociraptor.png",
+      "egg": "eggs/dino.png",
+      "nest": "eggs/nest.png",
+      "morphs": [
+        {
+          "name": "Brown",
+          "weight": 60
+        },
+        {
+          "name": "Black-and-white",
+          "weight": 22,
+          "sheet": "morphs/velociraptor/black-and-white.png"
+        },
+        {
+          "name": "Russet",
+          "weight": 18,
+          "sheet": "morphs/velociraptor/russet.png"
+        }
+      ]
+    },
+    "brachiosaurus": {
+      "name": "Brachiosaurus",
+      "sheet": "brachiosaurus.png",
+      "egg": "eggs/dino.png",
+      "nest": "eggs/nest.png",
+      "morphs": [
+        {
+          "name": "Blue-gray",
+          "weight": 60
+        },
+        {
+          "name": "Green",
+          "weight": 22,
+          "sheet": "morphs/brachiosaurus/green.png"
+        },
+        {
+          "name": "Sandy",
+          "weight": 18,
+          "sheet": "morphs/brachiosaurus/sandy.png"
+        }
+      ]
+    }
+  }
+}

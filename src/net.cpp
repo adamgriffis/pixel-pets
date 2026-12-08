@@ -17,8 +17,22 @@
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <esp_sntp.h>
+#include <esp_idf_version.h>
+
+// ESP-IDF 5 renamed sntp_stop and changed the ESP-NOW callback signatures
+// (recv in 5.0, send in 5.5).
+static inline void sntpStop() {
+#if ESP_IDF_VERSION_MAJOR >= 5
+  esp_sntp_stop();
+#else
+  sntp_stop();
+#endif
+}
 
 #include "target_caps.h"
+#include "ota.h"
+#include "packs_web.h"
+#include "pets_web.h"
 
 // Forward declaration for the file-static friendsSendPacket so the
 // non-blocking burst helpers in the anonymous namespace below can call
@@ -275,6 +289,8 @@ bool              g_parentMdnsRunning  = false;
 bool              g_parentRunning      = false;
 char              g_parentIp[20]       = {0};
 bool              g_parentPendingLimit = false;
+bool              g_parentFindRequest  = false;
+bool              g_parentStayOn       = false;
 uint8_t           g_parentNewLimit     = 30;
 uint32_t          g_parentLastReqMs    = 0;
 constexpr uint32_t kParentIdleOffMs    = 30UL * 60UL * 1000UL;   // 30 min
@@ -604,7 +620,7 @@ bool wifiSyncTime(uint32_t ntpTimeoutMs) {
   //   3. time.cloudflare.com — DNS anycast, often faster than pool.
   char gwStr[16];
   snprintf(gwStr, sizeof(gwStr), "%s", gw.toString().c_str());
-  sntp_stop();
+  sntpStop();
   configTzTime(kPosixTzBerlin, gwStr, "pool.ntp.org",
                "time.cloudflare.com");
   setenv("TZ", kPosixTzBerlin, 1);
@@ -963,7 +979,7 @@ void wifiSetupTick() {
         // Reset SNTP state then wait for a *fresh* sync — same fix as
         // wifiSyncTimeKeepConnected, otherwise the BM8563-preloaded
         // system clock fakes us into thinking sync already happened.
-        sntp_stop();
+        sntpStop();
         configTzTime(kPosixTzBerlin, "pool.ntp.org", "time.nist.gov");
         setenv("TZ", kPosixTzBerlin, 1);
         tzset();
@@ -1015,7 +1031,7 @@ static void friendsLoadMyId() {
 // and bail. Main loop drains the queue in friendsTick().
 static volatile uint32_t g_rxCbCount = 0;
 static void onEspNowRecv(const uint8_t* mac, const uint8_t* data, int len) {
-  if (len <= 0 || len > (int)sizeof(g_rxQueue[0].data)) return;
+  if (!mac || !data || len <= 0 || len > (int)sizeof(g_rxQueue[0].data)) return;
   uint8_t next = (uint8_t)((g_rxHead + 1) % kRxQueueSize);
   if (next == g_rxTail) return;     // queue full — drop oldest sender's loss
   EspNowRxItem& item = g_rxQueue[g_rxHead];
@@ -1164,8 +1180,20 @@ void friendsBegin(uint8_t myAnimal, uint8_t myLanguage) {
     friendsTransition(FriendsState::NoFriend);
     return;
   }
+#if ESP_IDF_VERSION_MAJOR >= 5
+  esp_err_t recvCbRes = esp_now_register_recv_cb(
+      [](const esp_now_recv_info_t* info, const uint8_t* data, int len) {
+        onEspNowRecv(info ? info->src_addr : nullptr, data, len);
+      });
+#else
   esp_err_t recvCbRes = esp_now_register_recv_cb(onEspNowRecv);
+#endif
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
+  esp_err_t sendCbRes = esp_now_register_send_cb(
+      [](const wifi_tx_info_t*, esp_now_send_status_t status) { onEspNowSend(nullptr, status); });
+#else
   esp_err_t sendCbRes = esp_now_register_send_cb(onEspNowSend);
+#endif
   Serial.printf("[friends] register_recv_cb=%d register_send_cb=%d\n",
                 (int)recvCbRes, (int)sendCbRes);
 
@@ -1688,7 +1716,30 @@ static String parentRenderHtml() {
               "Seite aktualisiert sich alle 10 s.")
           : F("Change applies the next time the pet is touched. "
               "Page refreshes every 10 s.");
-  h += F("</p></form></body></html>");
+  h += F("</p></form>");
+  h += F("<h2>Find my pet</h2>"
+         "<form method='POST' action='/find'>"
+         "<button type='submit'>Ring the pet</button>"
+         "<p class='note'>Chirps loudly and flashes the screen until someone taps it "
+         "(5 minutes at most). Works only while the device is on and connected to this Wi-Fi.</p>"
+         "</form><form method='POST' action='/stay' style='margin-top:10px'>");
+  h += g_parentStayOn ? F("<input type='hidden' name='on' value='0'><button type='submit'>"
+                          "Stop staying on Wi-Fi</button>")
+                      : F("<input type='hidden' name='on' value='1'><button type='submit'>"
+                          "Stay on home Wi-Fi</button>");
+  h += F("<p class='note'>Keeps this page reachable whenever the pet is switched on, so "
+         "Ring works without turning the parent page on first. Uses more battery. "
+         "A switched-off or flat device can't ring.</p></form>");
+  if (g_parentWeb.hasArg("found"))
+    h += F("<p class='note' style='color:#cda3ff'>Ringing now.</p>");
+#if TARGET_PIXEL_UI
+  h += pets_web::parentPageSection();
+#endif
+#if TARGET_HAS_WIFI
+  h += packs_web::parentPageSection(de);
+  h += ota::parentPageSection(de);
+#endif
+  h += F("</body></html>");
   return h;
 }
 
@@ -1713,6 +1764,23 @@ static void parentHandleSave() {
   g_parentWeb.send(303, "text/plain", "");
 }
 
+static void parentHandleFind() {
+  g_parentLastReqMs   = millis();
+  g_parentFindRequest = true;
+  g_parentWeb.sendHeader("Location", "/?found=1", true);
+  g_parentWeb.send(303, "text/plain", "");
+}
+
+static void parentHandleStay() {
+  g_parentLastReqMs = millis();
+  g_parentStayOn    = g_parentWeb.arg("on") == "1";
+  Preferences p;
+  if (p.begin("pixel", false)) { p.putBool("stw", g_parentStayOn); p.end(); }
+  WiFi.setSleep(g_parentStayOn);
+  g_parentWeb.sendHeader("Location", "/", true);
+  g_parentWeb.send(303, "text/plain", "");
+}
+
 static void parentStart() {
   if (g_parentRunning) return;
   g_parentLastReqMs = millis();   // start the idle clock
@@ -1722,6 +1790,15 @@ static void parentStart() {
 
   g_parentWeb.on("/",     HTTP_GET,  parentHandleRoot);
   g_parentWeb.on("/save", HTTP_POST, parentHandleSave);
+  g_parentWeb.on("/find", HTTP_POST, parentHandleFind);
+  g_parentWeb.on("/stay", HTTP_POST, parentHandleStay);
+#if TARGET_HAS_WIFI
+  ota::registerRoutes(g_parentWeb);
+  packs_web::registerRoutes(g_parentWeb);
+#endif
+#if TARGET_PIXEL_UI
+  pets_web::registerRoutes(g_parentWeb);
+#endif
   g_parentWeb.onNotFound(parentHandleRoot);
   g_parentWeb.begin();
 
@@ -1730,7 +1807,12 @@ static void parentStart() {
     g_parentMdnsRunning = true;
   }
   g_parentRunning = true;
+  // Modem sleep keeps an always-on page affordable; requests take a little
+  // longer to answer.
+  if (g_parentStayOn) WiFi.setSleep(true);
   parentTransition(ParentServerState::Running);
+  // Parent is looking at the page now: refresh "update available".
+  ota::check();
 }
 
 static void parentStop() {
@@ -1778,10 +1860,30 @@ bool    parentServerHasPendingLimit()   { return g_parentPendingLimit; }
 uint8_t parentServerPendingLimit()      { return g_parentNewLimit; }
 void    parentServerClearPendingLimit() { g_parentPendingLimit = false; }
 
+bool parentServerTakeFindRequest() {
+  const bool r = g_parentFindRequest;
+  g_parentFindRequest = false;
+  return r;
+}
+
+bool parentServerStayOn() { return g_parentStayOn; }
+
+void parentServerBootStart() {
+  Preferences p;
+  if (p.begin("pixel", true)) { g_parentStayOn = p.getBool("stw", false); p.end(); }
+  if (g_parentStayOn) parentServerEnable();
+}
+
 void parentServerTick() {
   switch (g_parentState) {
     case ParentServerState::Off:
+      return;
     case ParentServerState::Failed:
+      // Stay-on: the router may be back (or Friends took the radio); retry.
+      if (g_parentStayOn && millis() - g_parentStateAt > 60000UL) {
+        parentTransition(ParentServerState::Off);
+        parentServerEnable();
+      }
       return;
     case ParentServerState::Connecting:
       if (WiFi.status() == WL_CONNECTED) {
@@ -1804,9 +1906,12 @@ void parentServerTick() {
         return;
       }
       g_parentWeb.handleClient();
+#if TARGET_HAS_WIFI
+      ota::tick();
+#endif
       // Auto-shutdown after 30 min without any HTTP request — WiFi
       // continuously on is the single biggest battery drain.
-      if (millis() - g_parentLastReqMs > kParentIdleOffMs) {
+      if (!g_parentStayOn && millis() - g_parentLastReqMs > kParentIdleOffMs) {
         Serial.println(F("[parent] 30 min idle — auto-disable"));
         parentStop();
       }
