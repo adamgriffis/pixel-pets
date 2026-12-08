@@ -24,10 +24,18 @@ The two are not interchangeable.
 - The back has a large window, so the case is easier to stretch on (and the Lite's magnet still works).
 - On the CoreS3, a slot lets the DinBase's DIN-rail latch through. The DinBase's power terminals stay covered.
 - Open cutouts for USB-C (wide enough for a cable plug), the power button,
-  the Grove port, the speaker grille, the microSD slot, the mic holes and the reset button.
+  the Grove port, the speaker grille (split by a post), the microSD slot, the mic holes and the reset button.
 - The lanyard loop is on the speaker edge. In portrait, that edge is the top,
   so USB-C, power and Grove sit on the bottom edge.
   The firmware's portrait rotation (`TARGET_PORTRAIT_ROTATION`) must match this.
+
+## Print settings (send these to the printer)
+
+- Material: TPU 95A (FDM). 85A-90A also works and feels softer.
+- Infill 100%, or the highest offered. Layer height 0.2 mm (0.16 mm if free).
+- Orientation: back plate on the bed, screen opening up. No supports.
+  The lip has a 45 degree lead-in and the longest bridge (over the speaker slots) is 13 mm.
+- Quantity: one test print first, then one purple and one orange.
 
 ## Rebuild or change it
 

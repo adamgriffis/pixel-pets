@@ -133,7 +133,9 @@ def build():
     back_win = slab(rsq(BACK_WIN_HALF, BACK_WIN_R), Y_BOT - 1, DEV_Y0 + 0.5)
 
     cuts = [
-        side_cut("+x", -18.2, 8.4, 0.0, 6.4),     # speaker grille
+        # speaker grille, split by a 1.6 mm post so no bridge is over 13 mm
+        side_cut("+x", -18.2, -5.6, 0.0, 6.4),
+        side_cut("+x", -4.0, 8.4, 0.0, 6.4),
         side_cut("-x", -6.6, 6.6, -0.4, 6.5, 3.0),  # USB-C (room for a plug overmold)
         side_cut("-x", -17.4, -8.6, -2.6, 8.4, 2.5),  # power button
         side_cut("-x", 8.3, 19.7, -1.1, 5.3),     # Grove port
