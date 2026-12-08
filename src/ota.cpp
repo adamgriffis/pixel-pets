@@ -1,4 +1,5 @@
 #include "ota.h"
+#include "parent_web.h"
 
 #if TARGET_HAS_WIFI
 
@@ -148,9 +149,13 @@ const char kUploadPage[] =
 
 WebServer* g_web = nullptr;
 
-void handleUploadPage() { g_web->send(200, "text/html; charset=utf-8", kUploadPage); }
+void handleUploadPage() {
+  if (!parent_web::gate()) return;
+  g_web->send(200, "text/html; charset=utf-8", kUploadPage);
+}
 
 void handleUploadChunk() {
+  if (!parent_web::allowed()) return;   // drop data from a visitor without the PIN
   HTTPUpload& up = g_web->upload();
   switch (up.status) {
     case UPLOAD_FILE_START:
@@ -184,6 +189,7 @@ void handleUploadChunk() {
 }
 
 void handleUploadDone() {
+  if (!parent_web::gate()) return;
   if (g_uploadOk) {
     g_web->send(200, "text/html; charset=utf-8",
                 "<meta http-equiv='refresh' content='15;url=/'>"
@@ -203,6 +209,7 @@ void handleUploadDone() {
 }
 
 void handleInstall() {
+  if (!parent_web::gate()) return;
   if (!g_available) {
     g_web->sendHeader("Location", "/", true);
     g_web->send(303, "text/plain", "");

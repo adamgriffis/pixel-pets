@@ -10,7 +10,8 @@ A parent always starts an update. Nothing installs on its own while a child is p
 ## 1. Upload a file (works today, no setup)
 
 1. On the pet: Settings → parent mode (it joins the saved WiFi and shows its IP).
-2. On a phone or laptop on the same WiFi, open `http://<ip>/` (or `http://visu.local/`).
+2. On a phone or laptop on the same WiFi, open `http://<ip>/` (or `http://<network name>.local/`,
+   shown on the pet's SETUP screen). Enter the parent PIN.
 3. Tap **Upload a firmware file** and pick the app image:
    - local build: `.pio/build/visu/firmware.bin`
    - CI: the `firmware-visu` artifact of the CI run, or the `…-visu-ota.bin` release asset
@@ -52,8 +53,10 @@ local build reports `dev`, build 0). The parent page shows the running version.
 
 Fine for a home network, not for anything hostile:
 
-- The parent page has no password. Anyone on the same WiFi can upload firmware while
-  parent mode is on. Parent mode turns itself off after 30 minutes without requests.
+- The parent page asks for the 4-digit parent PIN (see [parent-access.md](parent-access.md)).
+  Uploads from a visitor without the PIN are dropped. The page is plain HTTP, so someone
+  on the same WiFi who can watch traffic could still copy the session cookie. Parent mode
+  turns itself off after 30 minutes without requests.
 - HTTPS downloads skip certificate checks (`setInsecure`); the manifest's MD5 only
   catches corrupted downloads, not a tampered manifest.
 - The Arduino bootloader has no automatic rollback; a firmware that crashes at boot

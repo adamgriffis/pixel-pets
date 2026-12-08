@@ -56,6 +56,7 @@ SRCS=(
   "$ROOT/src/packs.cpp"
   "$ROOT/src/animals.cpp"
   "$ROOT/src/owner.cpp"
+  "$ROOT/src/parent_access.cpp"
   "$ROOT/src/steps.cpp"
   "$ROOT/src/wallet.cpp"
   "$ROOT/src/notes.cpp"

@@ -2,8 +2,10 @@
 // and travel (scene) picker.
 #include "pixel_internal.h"
 #include "../pets.h"
+#include "../parent_pin_logic.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 namespace pixel_app {
@@ -110,7 +112,93 @@ void stepper(M5Canvas& c, int y, const char* name, int val, int max) {
 uint32_t g_pressFlashMs = 0;
 int      g_pressFlashId = -1;
 
+// ── Parent PIN pad ────────────────────────────────────────────────────────
+// Opens over Setup when a locked control is tapped (PARENT PAGE on, WIFI
+// SET UP / RETRY). Four digits send Cmd::PinTry; pinResult() closes it or
+// shakes it.
+struct Pad {
+  bool     open = false;
+  Cmd      pending = Cmd::None;
+  char     digits[parent_pin::kLen + 1] = "";
+  uint8_t  n = 0;
+  uint32_t shakeUntil = 0;
+} g_pad;
+
+constexpr int kPadKeyW = 64, kPadKeyH = 42, kPadGap = 8;
+constexpr int kPadX = (kW - 3 * kPadKeyW - 2 * kPadGap) / 2, kPadY = 118, kPadStepY = kPadKeyH + kPadGap;
+// Key under (x, y): 0-9, 10 = DEL, -1 = none.
+int padKeyAt(int x, int y) {
+  for (int r = 0; r < 4; ++r)
+    for (int col = 0; col < 3; ++col) {
+      if (!inside(x, y, kPadX + col * (kPadKeyW + kPadGap), kPadY + r * kPadStepY, kPadKeyW, kPadKeyH)) continue;
+      if (r < 3) return r * 3 + col + 1;
+      return col == 0 ? 10 : col == 1 ? 0 : -1;
+    }
+  return -1;
+}
+
+void padOpen(Cmd pending) {
+  g_pad = Pad();
+  g_pad.open = true;
+  g_pad.pending = pending;
+}
+
+void drawPad(M5Canvas& c, const View& v) {
+  c.fillScreen(lgfx::color565(0xE4, 0xEE, 0xFF));
+  header(c, "PARENT PIN");
+  const bool waiting = v.pinWaitSec > 0;
+  if (waiting) {
+    uint32_t amount = 0;
+    const char* unit = parent_pin::waitUnit(v.pinWaitSec, amount);
+    char s[40];
+    snprintf(s, sizeof s, "WAIT %lu %s", (unsigned long)amount, unit);
+    label(c, "TOO MANY WRONG TRIES", kW / 2, 44, middle_center, true, kHeart);
+    label(c, s, kW / 2, 60, middle_center);
+  } else {
+    label(c, "FOR GROWN-UPS ONLY", kW / 2, 44, middle_center, true);
+    label(c, "TYPE THE 4-DIGIT PIN", kW / 2, 60, middle_center);
+  }
+  const bool shaking = (int32_t)(g_pad.shakeUntil - v.now) > 0;
+  const int dx = shaking ? ((v.now / 40) % 2 ? 4 : -4) : 0;
+  const int box = 30, gap = 10, x0 = (kW - parent_pin::kLen * box - (parent_pin::kLen - 1) * gap) / 2 + dx;
+  for (int i = 0; i < parent_pin::kLen; ++i) {
+    const int bx = x0 + i * (box + gap), by = 74;
+    c.fillRect(bx, by, box, box, kWhite);
+    c.drawRect(bx, by, box, box, shaking ? kHeart : kInk);
+    if (i < g_pad.n) c.fillCircle(bx + box / 2, by + box / 2, 6, kInk);
+  }
+  for (int r = 0; r < 4; ++r)
+    for (int col = 0; col < 3; ++col) {
+      const int kx = kPadX + col * (kPadKeyW + kPadGap), ky = kPadY + r * kPadStepY;
+      char k[4];
+      if (r < 3)        snprintf(k, sizeof k, "%d", r * 3 + col + 1);
+      else if (col == 0) snprintf(k, sizeof k, "DEL");
+      else if (col == 1) snprintf(k, sizeof k, "0");
+      else continue;
+      button(c, kx, ky, kPadKeyW, kPadKeyH, k, false, !waiting);
+    }
+}
+
+Command touchPad(const View& v, int x, int y) {
+  if (headerBackHit(x, y)) { g_pad.open = false; return {}; }
+  if (v.pinWaitSec > 0) return {};
+  const int k = padKeyAt(x, y);
+  if (k == 10) { if (g_pad.n) g_pad.digits[--g_pad.n] = '\0'; return {}; }
+  if (k < 0 || g_pad.n >= parent_pin::kLen) return {};
+  g_pad.digits[g_pad.n++] = (char)('0' + k);
+  g_pad.digits[g_pad.n] = '\0';
+  if (g_pad.n < parent_pin::kLen) return {};
+  return {Cmd::PinTry, atoi(g_pad.digits), (int)g_pad.pending};
+}
+
 }  // namespace
+
+void pinResult(bool ok, uint32_t now) {
+  if (ok) { g_pad.open = false; return; }
+  g_pad.n = 0;
+  g_pad.digits[0] = '\0';
+  g_pad.shakeUntil = now + 400;
+}
 
 // ── Game ──────────────────────────────────────────────────────────────────
 void gameReset(uint32_t now) {
@@ -208,6 +296,7 @@ Command touchGame(M5Canvas& c, const View& v, int x, int y, bool wasPressed, boo
 
 // ── Settings ──────────────────────────────────────────────────────────────
 void drawSettings(M5Canvas& c, const View& v) {
+  if (g_pad.open) { drawPad(c, v); return; }
   c.fillScreen(lgfx::color565(0xE4, 0xEE, 0xFF));
   header(c, "SETUP");
   stepper(c, kRowSound, "SOUND", volStep(v.volume), kVolSteps);
@@ -267,6 +356,7 @@ Command touchSettings(M5Canvas& c, const View& v, int x, int y, bool wasPressed)
   (void)c;
   Command out;
   if (!wasPressed) return out;
+  if (g_pad.open) return touchPad(v, x, y);
   if (headerBackHit(x, y)) {
     if (v.wifiState == 1 || v.wifiState == 2) out.cmd = Cmd::WifiCancel;
     goTo(Screen::Home, v.now);
@@ -281,11 +371,13 @@ Command touchSettings(M5Canvas& c, const View& v, int x, int y, bool wasPressed)
   if (inside(x, y, kW - 44, kRowBright + 16, 30, 26) && v.brightness < 3) { flash(3); return {Cmd::SetBrightness, v.brightness + 1}; }
   if (inside(x, y, kW - 76, kRowParent - 2, 62, 24)) {
     out.cmd = (v.parentState == 1 || v.parentState == 2) ? Cmd::ParentOff : Cmd::ParentOn;
+    if (out.cmd == Cmd::ParentOn && v.pinLocked) { padOpen(out.cmd); return {}; }
     return out;
   }
   if (inside(x, y, kW - 96, kRowWifi - 2, 82, 24)) {
     if (v.wifiState == 1 || v.wifiState == 2 || v.wifiState == 4) out.cmd = Cmd::WifiCancel;
     else if (v.wifiState != 3) out.cmd = Cmd::WifiStart;
+    if (out.cmd == Cmd::WifiStart && v.pinLocked) { padOpen(out.cmd); return {}; }
   }
   return out;
 }

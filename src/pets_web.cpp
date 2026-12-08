@@ -2,6 +2,7 @@
 // passport"): limits and care pace, a passport card per pet with Rename and
 // Release, and a Print button. http://<pet-ip>/pets
 #include "pets_web.h"
+#include "parent_web.h"
 
 #if TARGET_HAS_WIFI
 #include <WebServer.h>
@@ -84,6 +85,7 @@ void row(String& h, const char* k, const String& v) {
 }
 
 void handlePage() {
+  if (!parent_web::gate()) return;
   const pets::Settings& st = pets::settings();
   const uint32_t now = pets::localNow();
   String h;
@@ -258,11 +260,13 @@ void handlePage() {
 }
 
 void handleNote() {
+  if (!parent_web::gate()) return;
   notes::setNote(g_web->arg("note").c_str());
   backToPets();
 }
 
 void handleChores() {
+  if (!parent_web::gate()) return;
   for (int i = 0; i < notes::kMaxChores; ++i) {
     notes::Chore ch;
     const String t = g_web->arg(String("t") + i);
@@ -279,6 +283,7 @@ void handleChores() {
 }
 
 void handleSettings() {
+  if (!parent_web::gate()) return;
   pets::Settings s = pets::settings();
   s.maxGrowing = (uint8_t)g_web->arg("mg").toInt();
   s.maxPets    = (uint8_t)g_web->arg("mp").toInt();
@@ -295,6 +300,7 @@ int petArg() {
 }
 
 void handleRename() {
+  if (!parent_web::gate()) return;
   const int i = petArg();
   String n = g_web->arg("name");
   n.trim();
@@ -303,12 +309,14 @@ void handleRename() {
 }
 
 void handleRelease() {
+  if (!parent_web::gate()) return;
   const int i = petArg();
   if (i >= 0) pets::release((uint8_t)i);
   backToPets();
 }
 
 void handleSprite() {
+  if (!parent_web::gate()) return;
   const int i = petArg();
   const pets::Pet* p = i >= 0 ? pets::at((uint8_t)i) : nullptr;
   static uint8_t buf[512 + 4096];

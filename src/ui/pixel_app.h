@@ -34,6 +34,8 @@ struct View {
   uint8_t        wifiState;      // WifiSetupState; 0 idle
   const char*    apName;         // captive-portal network name
   const char*    hostName;       // mDNS name for the parent page
+  bool           pinLocked;      // PARENT PAGE / WIFI need the parent PIN first
+  uint32_t       pinWaitSec;     // >0: too many wrong PINs, wait this long
   // Timer.
   bool           timerActive;
   uint32_t       timerLeftMs, timerTotalMs;
@@ -121,6 +123,7 @@ enum class Cmd : uint8_t {
   StuffAway,                     // arg: item to take off / put away
   StuffPlace,                    // arg: furniture item, arg2: spot
   NoteRead,                      // the kid tapped the parent's note
+  PinTry,                        // arg: 4 PIN digits as a number, arg2: Cmd it unlocks
 };
 // GameEnd: arg = score (-1 abandoned), arg2 = games::Id.
 // GameStart: arg = games::Id.
@@ -143,6 +146,8 @@ bool    busy(uint32_t now);      // an animation is running
 void    celebrateGoal(uint32_t now);
 // Coins just earned by walking or care: a shower of coins over the pet.
 void    showCoins(int n, uint32_t now);
+// Answer to Cmd::PinTry: closes the number pad, or shakes it and clears it.
+void    pinResult(bool ok, uint32_t now);
 // A reminder card from a parent's chore list ("BRUSH TEETH").
 void    showReminder(const char* text, uint32_t now);
 // A card the pet "tells" over the home scene; a tap closes it.

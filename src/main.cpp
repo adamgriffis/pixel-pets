@@ -42,6 +42,7 @@
 #include "ui/pixel_app.h"
 #include "pets.h"
 #include "owner.h"
+#include "parent_access.h"
 #include "growth_logic.h"
 #endif
 #if defined(TARGET_SIM)
@@ -4842,8 +4843,10 @@ static pixel_app::View pixelView(uint32_t now) {
   v.parentIp    = parentServerGetIp();
   v.wifiState   = g_settings.wifiSetupOpen ? (uint8_t)wifiSetupGetState() : 0;
 #endif
-  v.apName   = TARGET_AP_NAME;
-  v.hostName = TARGET_MDNS_NAME;
+  v.apName   = parent_access::hotspotName();
+  v.hostName = parent_access::hostName();
+  v.pinLocked  = !parent_access::deviceOpen();
+  v.pinWaitSec = parent_access::lockLeftSec();
   // Timer.
   v.timerActive  = g_pet.timerActive;
   v.timerTotalMs = g_pet.timerDurationMs;
@@ -5332,6 +5335,18 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
     case Cmd::PhotoDelete:
       break;
 #endif
+    case Cmd::PinTry: {
+      // arg: the 4 digits as a number, arg2: the Cmd the PIN unlocks.
+      char pin[8];
+      snprintf(pin, sizeof pin, "%04d", c.arg % 10000);
+      const bool ok = parent_access::checkPin(pin);
+      if (ok) parent_access::openDevice();
+      pixel_app::pinResult(ok, now);
+      const Cmd next = (Cmd)c.arg2;
+      if (ok && (next == Cmd::ParentOn || next == Cmd::WifiStart))
+        runPixelCommand({next, 0, 0}, now);
+      break;
+    }
 #if TARGET_HAS_WIFI
     case Cmd::ParentOn:  parentServerEnable();  break;
     case Cmd::ParentOff: parentServerDisable(); break;
@@ -5679,7 +5694,7 @@ static void render(uint32_t now) {
     WifiSetupView wv{};
     wv.now_ms      = now;
     wv.state       = (uint8_t)wifiSetupGetState();
-    wv.apName      = TARGET_AP_NAME;
+    wv.apName      = parent_access::hotspotName();
     wv.apIp        = "192.168.4.1";
     wv.pendingSsid = wifiSetupPendingSsid();
     drawWifiSetupScreen(g_canvas, wv);
@@ -7070,6 +7085,9 @@ static const char* currentScreenName() {
 void loop() {
   M5.update();
   screenshot::tick(millis(), currentScreenName());
+#if !defined(SCREENSHOT_MODE) || !SCREENSHOT_MODE
+  parent_access::serialTick();   // "PIN RESET" over USB clears a forgotten PIN
+#endif
 #if TARGET_HAS_LLM
   voice::update();
   dispatchPendingTag(millis());
