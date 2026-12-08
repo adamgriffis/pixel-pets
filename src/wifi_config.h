@@ -9,9 +9,13 @@
 #define WIFI_SSID      ""
 #define WIFI_PASSWORD  ""
 
-// POSIX TZ string. Default is Europe/Berlin (CET/CEST with EU DST rules).
+// POSIX TZ string for the clock, bedtime and day/night. Default is US
+// Eastern (EST/EDT with US DST rules). The RTC keeps local wall time, so
+// after a change, connect to Wi-Fi once to set the clock again.
 // Reference: https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv
-#define NTP_TZ_STRING  "CET-1CEST-2,M3.5.0/2,M10.5.0/3"
+#ifndef NTP_TZ_STRING
+#define NTP_TZ_STRING  "EST5EDT,M3.2.0,M11.1.0"
+#endif
 
 #define NTP_SERVER_1   "de.pool.ntp.org"
 #define NTP_SERVER_2   "pool.ntp.org"
