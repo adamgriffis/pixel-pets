@@ -10,7 +10,7 @@ renderer with the portrait 240x320 UI in `src/ui/`:
 | `pixel_app.*` | Router, home screen, care animations, particles, pixel-wipe transitions |
 | `pixel_screens.cpp` | Treat-catch game, settings, pet picker, travel picker |
 | `pixel_games.cpp` | Games picker and the mini-games ([games.md](games.md)) |
-| `pixel_shop.cpp` | Coin shop (hats and toys) |
+| `pixel_shop.cpp` | Shop and My Stuff (hats, glasses, neckwear, toys, furniture; one coin currency) |
 
 `main.cpp` builds a `pixel_app::View` each frame and carries out the
 `Command`s the UI returns (feed, play, clean, settings changes, …), then

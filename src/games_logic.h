@@ -1,5 +1,6 @@
 #pragma once
-// Pure game rules for the mini-games, the coin shop and step streaks. No
+// Pure game rules for the mini-games and step streaks (the shop is in
+// shop_logic.h). No
 // hardware or drawing, so native tests include this header directly.
 #include <stdint.h>
 #include <string.h>
@@ -153,41 +154,6 @@ inline void mazeGen(uint8_t* cells, int w, int h, uint32_t seed) {
     seen[nb] = true;
     stack[top++] = nb;
   }
-}
-
-// ── Coin shop ─────────────────────────────────────────────────────────────
-enum class Kind : uint8_t { Hat, Toy };
-struct ShopItem {
-  const char* id;        // stable id (saves keep the bit index, see below)
-  const char* name;
-  Kind        kind;
-  uint16_t    price;
-  uint8_t     art;       // hat index in /fs/hats.pxit, or a pixel_art::Item for toys
-};
-// Item art indices for toys, matching pixel_art::Item (Ball=6, PlushMouse=7,
-// Teddy=8, Bone=9, Frisbee=10).
-constexpr ShopItem kShop[] = {
-  {"party_hat",    "PARTY HAT",    Kind::Hat, 15, 0},
-  {"beanie",       "BEANIE",       Kind::Hat, 20, 3},
-  {"flower_crown", "FLOWER CROWN", Kind::Hat, 25, 4},
-  {"cowboy_hat",   "COWBOY HAT",   Kind::Hat, 30, 5},
-  {"top_hat",      "TOP HAT",      Kind::Hat, 35, 2},
-  {"crown",        "CROWN",        Kind::Hat, 50, 1},
-  {"ball",         "BALL",         Kind::Toy, 8,  6},
-  {"frisbee",      "FRISBEE",      Kind::Toy, 10, 10},
-  {"bone",         "BONE",         Kind::Toy, 10, 9},
-  {"plush_mouse",  "TOY MOUSE",    Kind::Toy, 12, 7},
-  {"teddy",        "TEDDY",        Kind::Toy, 18, 8},
-};
-constexpr int kShopCount = sizeof kShop / sizeof kShop[0];
-static_assert(kShopCount <= 32, "owned items are a 32-bit mask");
-
-// Why an item can't be bought right now, or "" when it can.
-inline const char* buyBlock(int item, uint32_t coins, uint32_t ownedMask) {
-  if (item < 0 || item >= kShopCount) return "PICK SOMETHING";
-  if (ownedMask & (1u << item)) return "YOU HAVE IT";
-  if (coins < kShop[item].price) return "NEED MORE COINS";
-  return "";
 }
 
 // ── Step streaks ───────────────────────────────────────────────────────────

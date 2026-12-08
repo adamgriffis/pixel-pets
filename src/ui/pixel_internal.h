@@ -8,7 +8,7 @@
 namespace pixel_app {
 
 enum class Screen : uint8_t { Home, Game, Settings, Pets, Travel, Friends, Camera, Gallery, Timer, Adopt, Album,
-                              GameMenu, MiniGame, Shop };
+                              GameMenu, MiniGame, Shop, Stuff };
 
 void   goTo(Screen s, uint32_t now);      // with a pixel-wipe transition
 Screen current();
@@ -78,12 +78,24 @@ Command touchGameMenu(M5Canvas& c, const View& v, int x, int y, bool wasPressed)
 void    drawMiniGame(M5Canvas& c, const View& v);
 Command touchMiniGame(M5Canvas& c, const View& v, int x, int y, bool wasPressed, bool pressed);
 void    miniLeave();                     // closes the tug radio when leaving
-// pixel_shop.cpp: the coin shop.
+// pixel_shop.cpp: the shop and My Stuff (shop_logic.h).
 void    shopReset();
 void    drawShop(M5Canvas& c, const View& v);
 Command touchShop(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
+// My Stuff opened on `tab` with item `sel` picked (-1 none).
+void    stuffReset(shop::Kind tab, int sel, bool fromShop = true);
+void    drawStuff(M5Canvas& c, const View& v);
+Command touchStuff(M5Canvas& c, const View& v, int x, int y, bool wasPressed);
 // Coin count, right-aligned at (right, y): coin icon then the number.
 void    coinBadge(M5Canvas& c, uint32_t coins, int right, int y);
+// Shop item i's art centred at (cx, cy) (toys at twice `scale`).
+void    drawShopArt(M5Canvas& c, int i, int cx, int cy, int scale);
+// Neckwear, glasses and hat on the pet drawPetAtQ() drew centred at (x, cy).
+void    drawOutfit(M5Canvas& c, const shop::Loadout& look, int x, int cy, packs::PetState st,
+                   uint32_t now, int scaleQ, bool flip);
+// Home room: placed furniture (behind the pet) and toys out (in front).
+void    drawRoomFurniture(M5Canvas& c, const shop::Loadout& look, int floorY);
+void    drawRoomToys(M5Canvas& c, const shop::Loadout& look, int floorY, int petX);
 
 // pixel_social.cpp: friends, camera + gallery, timer, alarm overlay.
 void    drawFriends(M5Canvas& c, const View& v);

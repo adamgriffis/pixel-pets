@@ -65,10 +65,16 @@ void drawActive(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, in
 void drawActiveQ(M5Canvas& c, int cx, int cy, PetState state, uint32_t now_ms, int scaleQ,
                  bool flipX = false);
 bool hasState(PetState state);   // the active pack has its own frames for it
-// Top of the head in the frame drawActiveQ() would draw: the topmost opaque
-// pixel near the middle columns, as an offset from (cx, cy) in screen pixels.
+// Top of the head in the frame drawActiveQ() would draw: the topmost row that
+// is at least half opaque across the middle third of the cell, as an offset
+// from (cx, cy) in screen pixels.
 // False when no pet is loaded.
 bool headTop(PetState state, uint32_t now_ms, int scaleQ, bool flipX, int& dx, int& dy);
+// A point (ax, ay) marked on the first idle frame (cell pixels, e.g. between
+// the eyes), followed into the frame drawActiveQ() would draw by how far the
+// head top moved. Offset from (cx, cy) in screen pixels. False with no pet.
+bool followPoint(PetState state, uint32_t now_ms, int scaleQ, bool flipX, float ax, float ay,
+                 int& dx, int& dy);
 // Colours of the active pet: one of the pack's morphs plus a per-pet jitter.
 void setSkin(uint8_t morph, uint32_t seed);
 

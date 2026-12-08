@@ -64,7 +64,7 @@ int16_t  g_lastPiles[8];
 uint8_t  g_lastPileCount = 0;
 
 uint32_t g_nextZzzMs = 0, g_nextBubbleMs = 0;
-int      g_hatArt = -1;   // while drawing the home pet: the hat it wears
+const shop::Loadout* g_outfit = nullptr;   // while drawing the home pet: what it wears
 int      g_scaleQ = kPetScale * 4;   // the pet's size for its stage
 
 // ── Particles ─────────────────────────────────────────────────────────────
@@ -246,7 +246,11 @@ void drawHomePet(M5Canvas& c, const View& v, uint32_t now) {
       st = t < 3000 ? PetState::Playing : PetState::Happy;
       flip = cosf(ph * 3.14159f) < 0;
       drawPetAtQ(c, x, feet - (t < 3000 ? jump : 0), st, now, g_scaleQ, flip);
-      if (t < 3000) pixel_art::drawItem(c, (Item)g_animItem, ballX, kFeet - 10 - bounce, 2);
+      if (t < 3000) {
+        // Shop toys come as kShopToy + item index; the rest are icons.
+        if (g_animItem >= kShopToy) drawShopArt(c, g_animItem - kShopToy, ballX, kFeet - 10 - bounce, 1);
+        else pixel_art::drawItem(c, (Item)g_animItem, ballX, kFeet - 10 - bounce, 2);
+      }
       return;
     }
     case Anim::Clean: {
@@ -505,16 +509,17 @@ void drawHome(M5Canvas& c, const View& v) {
   pixel_art::drawScene(c, scene, tint);
   if (tint == pixel_art::Tint::Night) drawLightsOffMoon(c, now);
 
+  // The kid's furniture stands in the pet's own room, not in the care rooms.
+  if (scene == sceneFor(v)) drawRoomFurniture(c, v.look, kFeet);
   if (scene == sceneFor(v)) drawPiles(c, v.pileX, v.pileCount, now, true);
   g_lastPileCount = v.pileCount < 8 ? v.pileCount : 8;
   if (v.pileX) memcpy(g_lastPiles, v.pileX, g_lastPileCount * sizeof(int16_t));
 
-  if (scene == sceneFor(v) && v.toy >= 0 && v.toy < games::kShopCount)
-    pixel_art::drawItem(c, (Item)games::kShop[v.toy].art, g_petX < kW / 2 ? kW - 34 : 34, kFeet - 12, 2);
+  if (scene == sceneFor(v)) drawRoomToys(c, v.look, kFeet, (int)g_petX);
   animEffects(v, now);
-  g_hatArt = v.hat >= 0 && v.hat < games::kShopCount ? games::kShop[v.hat].art : -1;
+  g_outfit = &v.look;
   drawHomePet(c, v, now);
-  g_hatArt = -1;
+  g_outfit = nullptr;
   drawGiftArrival(c, v, (int)g_petX, kFeet);
   {
     static uint32_t lastGift = 0;
@@ -606,14 +611,15 @@ void drawHome(M5Canvas& c, const View& v) {
       c.fillRect(bx + 1, by + 1, (int)((bw - 2) * bars[i].v / 100 * prog), 7, bars[i].col);
     }
     const int iy = y + 70;
-    pixel_art::drawItem(c, Item::Apple, 16, iy + 8, 1);
-    pixel_art::drawItem(c, Item::Berries, 76, iy + 8, 1);
-    pixel_art::drawItem(c, Item::Fish, 136, iy + 8, 1);
+    pixel_art::drawItem(c, Item::Apple, 14, iy + 8, 1);
+    pixel_art::drawItem(c, Item::Berries, 58, iy + 8, 1);
+    pixel_art::drawItem(c, Item::Fish, 102, iy + 8, 1);
     char n[8];
-    snprintf(n, sizeof n, "X%u", (unsigned)v.apples);  c.drawString(n, 26, iy + 5);
-    snprintf(n, sizeof n, "X%u", (unsigned)v.berries); c.drawString(n, 86, iy + 5);
-    snprintf(n, sizeof n, "X%u", (unsigned)v.fish);    c.drawString(n, 146, iy + 5);
+    snprintf(n, sizeof n, "X%u", (unsigned)v.apples);  c.drawString(n, 24, iy + 5);
+    snprintf(n, sizeof n, "X%u", (unsigned)v.berries); c.drawString(n, 68, iy + 5);
+    snprintf(n, sizeof n, "X%u", (unsigned)v.fish);    c.drawString(n, 112, iy + 5);
     coinBadge(c, v.coins, kW - 8, iy + 2);
+    setFont(c);
     // Daily walks: progress toward the next treat.
     const int sy = y + 94;
     char st[24];
@@ -845,11 +851,7 @@ void drawPetAtQ(M5Canvas& c, int x, int feet, PetState st, uint32_t now, int sca
   const int cy = feet - (32 - 2) * scaleQ / 4;
   if (!packs::hasActivePet()) return;
   packs::drawActiveQ(c, x, cy, st, now, scaleQ, flip);
-  int dx, dy;
-  if (g_hatArt >= 0 && packs::headTop(st, now, scaleQ, flip, dx, dy)) {
-    const int hs = scaleQ >= 8 ? 2 : 1;
-    pixel_art::drawHat(c, g_hatArt, x + dx, cy + dy + 2 * hs, hs);   // sits 2 px into the fur
-  }
+  if (g_outfit) drawOutfit(c, *g_outfit, x, cy, st, now, scaleQ, flip);
 }
 
 void drawPetAt(M5Canvas& c, int x, int feet, PetState st, uint32_t now, int scale, bool flip) {
@@ -942,6 +944,11 @@ void showReminder(const char* text, uint32_t now) {
   animate(Anim::Greet, now);
 }
 
+void showCoins(int n, uint32_t now) {
+  burst(Item::Coin, (int)g_petX, kFeet - 110, n < 5 ? 4 : n > 30 ? 12 : 4 + (n - 5) / 3, now);
+  g_happyUntil = now + 1200;
+}
+
 void celebrateGoal(uint32_t now) {
   g_goalFlashUntil = now + 2400;
   burst(Item::Star, kRingCx, kRingCy, 8, now);
@@ -973,6 +980,7 @@ void draw(M5Canvas& c, const View& v) {
     case Screen::GameMenu: drawGameMenu(c, v); break;
     case Screen::MiniGame: drawMiniGame(c, v); break;
     case Screen::Shop:     drawShop(c, v); break;
+    case Screen::Stuff:    drawStuff(c, v); break;
   }
   // A friends session that ended (both done, timeout, no friend) returns home.
   static uint32_t friendsClosedMs = 0;
@@ -1014,6 +1022,7 @@ Command touch(M5Canvas& c, const View& v, int x, int y, bool wasPressed, bool pr
     case Screen::GameMenu: return touchGameMenu(c, v, x, y, wasPressed);
     case Screen::MiniGame: return touchMiniGame(c, v, x, y, wasPressed, pressed);
     case Screen::Shop:     return touchShop(c, v, x, y, wasPressed);
+    case Screen::Stuff:    return touchStuff(c, v, x, y, wasPressed);
   }
   return {};
 }

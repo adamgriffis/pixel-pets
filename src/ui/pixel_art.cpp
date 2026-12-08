@@ -289,7 +289,7 @@ const char* const kAtlasNames[(int)Item::Count][2] = {
   {"stink_cloud_1", "stink_cloud_2"}, {"gift", nullptr},
 };
 
-struct Atlas {
+struct ItemAtlas {
   bool     tried = false, ok = false;
   uint8_t  size = 0, count = 0;
   uint16_t pal[256] = {};
@@ -362,52 +362,79 @@ void drawItem(M5Canvas& c, Item it, int cx, int cy, int scale) {
   }
 }
 
-// ── Hats (/fs/hats.pxit, 24x24, brim on the bottom row) ────────────────────
+// ── Shop atlases (hats, glasses, neckwear, toys, furniture) ────────────────
 namespace {
-struct HatAtlas {
+constexpr int kMaxAtlasCells = 64;
+struct ShopAtlas {
   bool     tried = false;
   uint8_t  size = 0, count = 0;
+  char     names[kMaxAtlasCells][16] = {};
   uint16_t pal[256] = {};
   uint8_t* px = nullptr;
-} g_hats;
+} g_shopAtlas[(int)Atlas::Count];
 
-void loadHats() {
-  g_hats.tried = true;
-  String path = String(kStorageRoot) + "/hats.pxit";
+ShopAtlas& loadShopAtlas(Atlas which) {
+  ShopAtlas& a = g_shopAtlas[(int)which];
+  if (a.tried) return a;
+  a.tried = true;
+  static const char* const kFiles[(int)Atlas::Count] = {
+    "/hats.pxit", "/eyewear.pxit", "/neckwear.pxit", "/items.pxit", "/furniture.pxit"};
+  String path = String(kStorageRoot) + kFiles[(int)which];
   FILE* f = fopen(path.c_str(), "rb");
-  if (!f) return;
+  if (!f) return a;
   uint8_t h[8];
-  char names[16][16];
   uint8_t raw[512];
   bool ok = fread(h, 1, 8, f) == 8 && memcmp(h, "PXIT", 4) == 0 && h[4] == 1 &&
-            h[5] >= 8 && h[5] <= 32 && h[6] > 0 && h[6] <= 16 && h[7] > 0 &&
-            fread(names, 16, h[6], f) == h[6] && fread(raw, 1, 2u * h[7], f) == 2u * h[7];
+            h[5] >= 8 && h[5] <= 32 && h[6] > 0 && h[6] <= kMaxAtlasCells && h[7] > 0 &&
+            fread(a.names, 16, h[6], f) == h[6] && fread(raw, 1, 2u * h[7], f) == 2u * h[7];
   const size_t n = ok ? (size_t)h[6] * h[5] * h[5] : 0;
   uint8_t* px = ok ? (uint8_t*)allocBig(n) : nullptr;
   ok = px && fread(px, 1, n, f) == n;
   fclose(f);
-  if (!ok) { free(px); return; }
-  for (int i = 0; i < h[7]; ++i) g_hats.pal[i + 1] = (uint16_t)(raw[2 * i] | (raw[2 * i + 1] << 8));
-  g_hats.px = px;
-  g_hats.size = h[5];
-  g_hats.count = h[6];
+  if (!ok) { free(px); return a; }
+  for (int i = 0; i < h[7]; ++i) a.pal[i + 1] = (uint16_t)(raw[2 * i] | (raw[2 * i + 1] << 8));
+  a.px = px;
+  a.size = h[5];
+  a.count = h[6];
+  return a;
 }
 }  // namespace
 
-void drawHat(M5Canvas& c, int hat, int cx, int bottom, int scale) {
-  if (!g_hats.tried) loadHats();
-  if (!g_hats.px || hat < 0 || hat >= g_hats.count) return;
-  const int n = g_hats.size;
-  const uint8_t* px = g_hats.px + (size_t)hat * n * n;
-  const int x0 = cx - n * scale / 2, y0 = bottom - n * scale;
-  for (int y = 0; y < n; ++y)
+int atlasFind(Atlas which, const char* name) {
+  if ((int)which >= (int)Atlas::Count || !name) return -1;
+  const ShopAtlas& a = loadShopAtlas(which);
+  for (int i = 0; i < a.count; ++i)
+    if (strncmp(a.names[i], name, 15) == 0) return i;
+  return -1;
+}
+
+int atlasCell(Atlas which) {
+  if ((int)which >= (int)Atlas::Count) return 0;
+  const ShopAtlas& a = loadShopAtlas(which);
+  return a.px ? a.size : 0;
+}
+
+void drawAtlasQ(M5Canvas& c, Atlas which, int i, int x0, int y0, int scaleQ) {
+  if ((int)which >= (int)Atlas::Count || scaleQ <= 0) return;
+  const ShopAtlas& a = loadShopAtlas(which);
+  if (!a.px || i < 0 || i >= a.count) return;
+  const int n = a.size;
+  const uint8_t* px = a.px + (size_t)i * n * n;
+  auto edge = [&](int k) { return k * scaleQ / 4; };
+  for (int y = 0; y < n; ++y) {
+    const int ry = edge(y), rh = edge(y + 1) - ry;
+    if (rh <= 0) continue;
     for (int x = 0; x < n;) {
       const uint8_t idx = px[y * n + x];
       int run = 1;
       while (x + run < n && px[y * n + x + run] == idx) ++run;
-      if (idx) c.fillRect(x0 + x * scale, y0 + y * scale, run * scale, scale, g_hats.pal[idx]);
+      if (idx) {
+        const int rx = edge(x), rw = edge(x + run) - rx;
+        if (rw > 0) c.fillRect(x0 + rx, y0 + ry, rw, rh, a.pal[idx]);
+      }
       x += run;
     }
+  }
 }
 
 // ── Camera face filter ──────────────────────────────────────────────────────
