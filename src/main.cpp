@@ -367,6 +367,9 @@ struct Pet {
   // Overrides the energy/inactivity-based face logic so the pet stays asleep
   // even if the user is still holding the device.
   bool     forceSleep = false;
+  // Asleep because energy ran out. Lasts until energy is back to
+  // energy::kNapUntil (see needs_logic.h).
+  bool     napping = false;
 
   // Listen mode — ear-tap toggles. Mic streams audio levels which drive
   // the dance animation; sound playback is suppressed.
@@ -2299,7 +2302,12 @@ static void updateFaceFromState(uint32_t now) {
     return;
   }
 
-  if (n.energy < 10 || (currentPhase() == TimePhase::Night &&
+  const bool wasNapping = g_pet.napping;
+  g_pet.napping = energy::napping(wasNapping, n.energy);
+#if TARGET_PIXEL_UI
+  if (g_pet.napping && !wasNapping) pixel_app::say("SO TIRED... NAP TIME", now, 3000);
+#endif
+  if (g_pet.napping || (currentPhase() == TimePhase::Night &&
                         now - g_motion.lastInteractionMs > 30000)) {
     setFace(Face::Sleeping, now);
     if (now - g_pet.lastSnoreMs > 4000) {
@@ -2308,11 +2316,14 @@ static void updateFaceFromState(uint32_t now) {
     }
     return;
   }
-  if (n.energy < 25 || now - g_motion.lastInteractionMs > 45000) {
+  if (n.energy < energy::kTiredBelow || now - g_motion.lastInteractionMs > 45000) {
     Face prev = g_pet.face;
     setFace(Face::Sleepy, now);
     if (prev != Face::Sleepy && prev != Face::Sleeping) {
       playSound(Sound::Yawn);
+#if TARGET_PIXEL_UI
+      if (n.energy < energy::kTiredBelow) pixel_app::say("*YAWN* I'M GETTING TIRED", now, 3000);
+#endif
     }
     return;
   }
@@ -4370,6 +4381,7 @@ static void handleTouch(uint32_t now) {
   int  tx = t.x, ty = t.y;
   bool wasPressed = t.wasPressed();
   bool pressed    = t.isPressed();
+
   if (wasPressed) g_pet.lastTouchMs = now;
 #if TARGET_PIXEL_UI
   handleTouchPixel(tx, ty, pressed, wasPressed, now);
@@ -4792,7 +4804,10 @@ static pixel_app::View pixelView(uint32_t now) {
   v.phase    = currentPhase();
   Face f = g_pet.face;
   if ((int32_t)(g_pet.flashUntilMs - now) > 0) f = g_pet.flashFace;
-  v.sleeping = (f == Face::Sleeping || f == Face::Sleepy);
+  // Only real sleep (bed, very low energy, night) puts the pet to bed. Being
+  // a bit sleepy after a short idle used to look like sleep too, so the pet
+  // seemed to nod off every 45 seconds and refused food and play.
+  v.sleeping = (f == Face::Sleeping);
   v.sick     = isDirty() && v.needs.happiness < 30;
   v.bedtime  = g_pet.shutdownAnnouncedAtMs != 0;
   int hh = -1, mm = 0;
@@ -4944,7 +4959,7 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
   using pixel_app::Anim;
   using pixel_art::Item;
   const Needs& n = g_pet.persisted.needs;
-  const bool asleep = g_pet.face == Face::Sleeping || g_pet.face == Face::Sleepy;
+  const bool asleep = g_pet.face == Face::Sleeping;
   switch (c.cmd) {
     case Cmd::None: break;
     case Cmd::Greet:
@@ -4969,6 +4984,11 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
       pixel_app::say("HEE HEE! THAT TICKLES", now);
       break;
     case Cmd::Wake:
+      if (g_pet.napping) {
+        g_pet.forceSleep = false;
+        pixel_app::say("TOO TIRED. LET ME NAP", now);
+        break;
+      }
       g_pet.forceSleep = false;
       g_motion.lastInteractionMs = now;
       changeEnergy(+2, now);
@@ -4999,7 +5019,7 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
     }
     case Cmd::Play: {
       if (asleep) { pixel_app::say("SHH... SLEEPING", now); break; }
-      if (n.energy < 8) { pixel_app::animate(Anim::Refuse, now); pixel_app::say("TOO TIRED TO PLAY", now); break; }
+      if (!energy::canDo(energy::kPlay, n.energy)) { pixel_app::animate(Anim::Refuse, now); pixel_app::say("TOO TIRED TO PLAY", now); break; }
       static const Item toys[] = {Item::Ball, Item::Frisbee, Item::Bone, Item::PlushMouse};
       // The pet plays with a toy the kid put out, else one of its own.
       const shop::Loadout& look = wallet::loadout();
@@ -5008,7 +5028,7 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
       const int toy = outToys ? pixel_app::kShopToy + look.toys[(now / 7) % outToys] : (int)toys[(now / 7) % 4];
       careForGrowth(growth::Care::Play, false);
       changeHappiness(+10, now);
-      changeEnergy(-6, now);
+      changeEnergy(-(int)energy::kPlay.cost, now);
       playSound(Sound::Excited);
       pixel_app::animate(Anim::Play, now, toy);
       pixel_app::say("WHEEE!", now, 3400);
@@ -5031,14 +5051,14 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
       break;
     case Cmd::Gather: {
       if (asleep) { pixel_app::say("SHH... SLEEPING", now); break; }
-      if (n.energy < 5) { pixel_app::animate(Anim::Refuse, now); pixel_app::say("TOO TIRED TO GO OUT", now); break; }
+      if (!energy::canDo(energy::kGather, n.energy)) { pixel_app::animate(Anim::Refuse, now); pixel_app::say("TOO TIRED TO GO OUT", now); break; }
       const uint32_t r = (now * 2654435761u >> 9) % 10;
       Item found;
       const char* msg;
       if (r < 6)      { g_pet.persisted.apples++;  found = Item::Apple;   msg = "FOUND AN APPLE!"; }
       else if (r < 9) { g_pet.persisted.berries++; found = Item::Berries; msg = "FOUND BERRIES!"; }
       else            { g_pet.persisted.fish++;    found = Item::Fish;    msg = "FOUND A FISH!"; }
-      changeEnergy(-4, now);
+      changeEnergy(-(int)energy::kGather.cost, now);
       savePersisted(g_pet.persisted);
       playSound(Sound::CollectFood);
       pixel_app::animate(Anim::Gather, now, (int)found);
@@ -5052,7 +5072,7 @@ static void runPixelCommand(const pixel_app::Command& c, uint32_t now) {
       const games::Id id = (games::Id)(c.arg2 >= 0 && c.arg2 < games::kCount ? c.arg2 : 0);
       const int paid = wallet::gamePlayed(id, c.arg);
       changeHappiness(5 + paid * 2 > 30 ? 30 : 5 + paid * 2, now);
-      changeEnergy(-8, now);
+      changeEnergy(-(int)energy::kGame.cost, now);
       playSound(paid >= 3 ? Sound::Excited : Sound::Pet);
       pixel_app::animate(Anim::Greet, now);
       char msg[32];

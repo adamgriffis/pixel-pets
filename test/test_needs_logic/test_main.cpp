@@ -205,6 +205,41 @@ void test_catchUp_day_hours_match_growth_meter(void) {
 void setUp(void)    {}
 void tearDown(void) {}
 
+
+// ─── Energy rules ─────────────────────────────────────────────────────────
+
+void test_activities_never_push_pet_into_a_nap(void) {
+    const energy::Activity acts[] = {energy::kPlay, energy::kGame, energy::kGather};
+    for (const auto& a : acts) {
+        TEST_ASSERT_TRUE(a.minEnergy - a.cost >= energy::kNapBelow);
+        TEST_ASSERT_TRUE(energy::canDo(a, a.minEnergy));
+        TEST_ASSERT_FALSE(energy::canDo(a, a.minEnergy - 1));
+    }
+}
+
+void test_full_pet_can_play_for_minutes(void) {
+    // One play about every 4 s, plus normal decay of 1 per 10 s.
+    Needs n{50, 100, 100};
+    uint32_t last = 0, now = 1;
+    int plays = 0;
+    decayNeeds(n, now, last, false);
+    while (energy::canDo(energy::kPlay, n.energy)) {
+        n.energy -= energy::kPlay.cost;
+        ++plays;
+        now += 4000;
+        decayNeeds(n, now, last, false);
+    }
+    TEST_ASSERT_TRUE(plays * 4 >= 120);   // at least two minutes of play
+    TEST_ASSERT_TRUE(n.energy >= energy::kNapBelow);
+}
+
+void test_nap_lasts_until_recovered(void) {
+    TEST_ASSERT_TRUE(energy::napping(false, energy::kNapBelow - 1));
+    TEST_ASSERT_FALSE(energy::napping(false, energy::kNapBelow));
+    TEST_ASSERT_TRUE(energy::napping(true, energy::kNapUntil - 1));
+    TEST_ASSERT_FALSE(energy::napping(true, energy::kNapUntil));
+}
+
 int main(int /*argc*/, char** /*argv*/) {
     UNITY_BEGIN();
     RUN_TEST(test_computeMood_returns_happiness_when_others_above_30);
@@ -226,5 +261,9 @@ int main(int /*argc*/, char** /*argv*/) {
     RUN_TEST(test_catchUp_short_spans_add_up_like_one_long_one);
     RUN_TEST(test_catchUp_ignores_empty_or_backwards_span);
     RUN_TEST(test_catchUp_day_hours_match_growth_meter);
+
+    RUN_TEST(test_activities_never_push_pet_into_a_nap);
+    RUN_TEST(test_full_pet_can_play_for_minutes);
+    RUN_TEST(test_nap_lasts_until_recovered);
     return UNITY_END();
 }

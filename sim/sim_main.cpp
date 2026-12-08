@@ -38,7 +38,25 @@ static int tapFilter(void*, SDL_Event* e) {
   return 1;
 }
 
+// The screen keeps the size it was created at. Panel_sdl's window is
+// resizable, and the browser's resize events (Safari on iPhone sends them
+// as the address bar moves) shrank it to the page's CSS size. The picture
+// then sat in a black border and Panel_sdl, which maps a tap across the
+// whole window, put taps in the wrong place: MENU landed above the bar.
+// 240x320 portrait at M5GFX_SCALE (the size Panel_sdl creates).
+static constexpr int kWinW = 240 * M5GFX_SCALE, kWinH = 320 * M5GFX_SCALE;
+static void keepWindowSize() {
+  static bool fixed = false;
+  SDL_Window* win = SDL_GetWindowFromID(1);
+  if (!win) return;
+  if (!fixed) { fixed = true; SDL_SetWindowResizable(win, SDL_FALSE); }
+  int w = 0, h = 0;
+  SDL_GetWindowSize(win, &w, &h);
+  if (w != kWinW || h != kWinH) SDL_SetWindowSize(win, kWinW, kWinH);
+}
+
 void sim_pump() {
+  keepWindowSize();
   if (g_upHeld && SDL_GetTicks() - g_downMs >= kMinTapMs) {
     g_upHeld = false;
     g_replaying = true;
@@ -52,6 +70,10 @@ int main(int, char**) {
   // Software rendering: the 320x240 frame is tiny, and it keeps the page
   // working in browsers or frames where WebGL is unavailable.
   SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
+  // One canvas pixel per window pixel on every screen. With high-DPI on,
+  // a Retina Mac or iPhone got a 2-3x bigger canvas: the picture sat small
+  // in the middle and taps were mapped as if it filled the canvas.
+  SDL_SetHint(SDL_HINT_VIDEO_HIGHDPI_DISABLED, "1");
   lgfx::Panel_sdl::setup();
   SDL_SetEventFilter(tapFilter, nullptr);
   setup();
@@ -144,6 +166,29 @@ SIM_EXPORT void sim_remind_now(const char* t) {
   notes::setChore(0, c);
 }
 SIM_EXPORT void sim_add_coins(int n) { wallet::adjust(n); }
+
+// Pointer input from the page (index.html), in fractions of the canvas:
+// fx, fy in 0..1; state 0 = move, 1 = down, 2 = up. The page computes the
+// position itself, so browsers that size or report the canvas differently
+// (Safari) still land the tap where the finger or mouse is.
+// SDL's own input entry points (SDL_mouse.c): they update the mouse state
+// that Panel_sdl reads and queue the matching event.
+extern "C" int SDL_SendMouseMotion(SDL_Window*, Uint32, int relative, int x, int y);
+extern "C" int SDL_SendMouseButton(SDL_Window*, Uint32, Uint8 state, Uint8 button);
+
+SIM_EXPORT void sim_pointer(double fx, double fy, int state) {
+  SDL_Window* win = SDL_GetWindowFromID(1);
+  if (!win) win = SDL_GetMouseFocus();
+  if (!win) return;
+  int w = 0, h = 0;
+  SDL_GetWindowSize(win, &w, &h);
+  if (fx < 0) fx = 0; if (fx > 1) fx = 1;
+  if (fy < 0) fy = 0; if (fy > 1) fy = 1;
+  const int x = (int)(fx * (w - 1) + 0.5), y = (int)(fy * (h - 1) + 0.5);
+  SDL_SendMouseMotion(win, 0, 0, x, y);
+  if (state == 1) SDL_SendMouseButton(win, 0, SDL_PRESSED, SDL_BUTTON_LEFT);
+  if (state == 2) SDL_SendMouseButton(win, 0, SDL_RELEASED, SDL_BUTTON_LEFT);
+}
 // The page writes an uploaded .pxpk to `path` first; this validates and installs it.
 SIM_EXPORT int sim_install_pack(const char* path) { return packs::installFromFile(path) ? 1 : 0; }
 SIM_EXPORT const char* sim_pack_error() { return packs::lastError(); }

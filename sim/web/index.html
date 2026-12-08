@@ -15,15 +15,19 @@
           --muted: light-dark(#6c6a66, #9a9ca3); --shell: #2c2e33; --btn: light-dark(#fff, #2a2c31); }
   :root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
   * { box-sizing: border-box; min-width: 0 }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+  /* Sizes come from the width only (vw and px), never the height: iPhone
+     Safari changes the visible height while the address bar slides away,
+     and the device must not shrink or grow during a scroll. */
+  html, body { overflow-x: hidden; -webkit-text-size-adjust: 100% }
+  body { margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 24px 16px;
          background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { width: min(100%, 440px); display: grid; gap: 18px; justify-items: center }
+  main { width: min(calc(100vw - 32px), 440px); display: grid; gap: 18px; justify-items: center }
   h1 { font-size: 22px; line-height: 1.1; margin: 0; font-weight: 650 }
   .device { width: 100%; background: linear-gradient(160deg, #3a3d43, var(--shell) 40%, #222428);
             border-radius: clamp(18px, 4vw, 34px); padding: clamp(14px, 3.6vw, 30px) clamp(14px, 3.6vw, 30px) clamp(22px, 5vw, 44px);
             box-shadow: 0 18px 50px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.12), inset 0 0 0 2px #45484f; }
   .glass { border-radius: 8px; padding: 6px; background: #0b0c0e; box-shadow: inset 0 0 0 1px #000 }
-  canvas { display: block; width: 100%; height: auto; border-radius: 3px;
+  canvas { display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; border-radius: 3px;
            background: #000; touch-action: none; image-rendering: pixelated; cursor: pointer }
   .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: center }
   button { font: inherit; font-size: 15px; min-height: 44px; padding: 0 16px; border-radius: 10px; cursor: pointer;
@@ -38,6 +42,7 @@
   label.file span { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 10px;
            border: 1px solid light-dark(#cfc9bf, #3c3f46); background: var(--btn); font-size: 15px }
   label.file input:focus-visible + span { outline: 3px solid #4f8cff; outline-offset: 2px }
+  input { font: inherit; font-size: 16px }
   .notes { color: var(--muted); font-size: 14px; text-align: center; max-width: 60ch; margin: 0 }
 </style>
 </head>
@@ -49,6 +54,7 @@
   </div></div>
   <div class="row">
     <span id="status">Loading…</span>
+    <span class="notes" style="width:100%">Version __VERSION__</span>
     <button id="skip6h" type="button" title="Moves the pets' clock forward">Skip 6 hours</button>
     <label>Owner <input id="owner" maxlength="15" size="8" placeholder="Name" title="The kid's name the pets use"></label>
     <label>Step goal <input id="stepgoal" type="number" min="0" max="30000" step="500" style="width:6em" title="The parent page's daily step goal. 0 hides the ring"></label>
@@ -63,7 +69,7 @@
   </div>
   <p class="notes">Click or tap the screen as you would the touchscreen; in the game, hold and drag to move.
     The pets are saved in this browser. Added .pxpk files last until you reload.
-    Hold a finger (or the mouse) on the egg and rub it for under a minute to hatch it. Skip 6 hours moves the pets' clock forward, so you can watch a baby grow up without waiting days.
+    Hold a finger (or the mouse) on the egg and rub it for about 20 seconds to hatch it. Skip 6 hours moves the pets' clock forward, so you can watch a baby grow up without waiting days.
     Walk 250 steps stands in for carrying the device; the ring at the top right fills toward the step goal. Tap the ring to see the count. Menu, then Games, has nine games and the coin shop. In the simulator, the maze follows a held finger and Dig follows taps, because there is no tilt sensor.
     This is the real CoreS3 firmware compiled to WebAssembly. Wi-Fi features run offline, and there is no sound yet.</p>
 </main>
@@ -84,30 +90,33 @@
   });
   window.Module = {
     canvas: document.getElementById('canvas'),
+    locateFile: (path) => path + '?v=__BUILD__',
     print: (t) => console.log(t),
     printErr: (t) => console.warn(t),
     setStatus: (t) => { statusEl.textContent = t ? t.replace(/\(\d+\/\d+\)/, '') : 'Running'; },
     onAbort: (r) => { statusEl.textContent = 'Stopped: ' + r; }
   };
-  // Touchscreens: SDL reads the pointer position from its mouse state, which
-  // a touch doesn't move first, so a tap landed where the previous tap was
-  // (a tap on MENU tickled the pet). Turn each touch into mouse events at the
-  // touch point, and keep SDL's own touch handling out of the way.
+  // Pointer input: the page works out where on the screen a mouse or finger
+  // is and hands that to the firmware (sim_pointer). SDL's own browser input
+  // is kept out of it: on touchscreens it read each tap where the previous
+  // one was, and Safari missed taps near the bottom of the screen.
   (() => {
     const cv = document.getElementById('canvas');
-    const send = (type, t) => cv.dispatchEvent(new MouseEvent(type, {
-      bubbles: true, cancelable: true, view: window, button: 0, buttons: type === 'mouseup' ? 0 : 1,
-      clientX: t.clientX, clientY: t.clientY, screenX: t.screenX, screenY: t.screenY }));
-    const on = (name, fn) => window.addEventListener(name, (e) => {
-      if (e.target !== cv) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      fn(e.changedTouches[0]);
-    }, { capture: true, passive: false });
-    on('touchstart', (t) => { send('mousemove', t); send('mousedown', t); });
-    on('touchmove', (t) => send('mousemove', t));
-    on('touchend', (t) => { send('mousemove', t); send('mouseup', t); });
-    on('touchcancel', (t) => send('mouseup', t));
+    let down = false;
+    const send = (e, state) => {
+      const r = cv.getBoundingClientRect();
+      const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+      try { Module.ccall('sim_pointer', null, ['number', 'number', 'number'], [fx, fy, state]); } catch (_) {}
+    };
+    const block = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+    const on = (name, fn, target = window) => target.addEventListener(name, fn, { capture: true, passive: false });
+    on('mousedown', (e) => { if (e.target !== cv || e.button !== 0) return; block(e); cv.focus(); down = true; send(e, 0); send(e, 1); });
+    on('mousemove', (e) => { if (e.target !== cv && !down) return; block(e); send(e, 0); });
+    on('mouseup', (e) => { if (!down) { if (e.target === cv) block(e); return; } block(e); down = false; send(e, 0); send(e, 2); });
+    on('touchstart', (e) => { if (e.target !== cv) return; block(e); down = true; const t = e.changedTouches[0]; send(t, 0); send(t, 1); });
+    on('touchmove', (e) => { if (!down) return; block(e); send(e.changedTouches[0], 0); });
+    on('touchend', (e) => { if (!down) return; block(e); down = false; const t = e.changedTouches[0]; send(t, 0); send(t, 2); });
+    on('touchcancel', (e) => { if (!down) return; block(e); down = false; send(e.changedTouches[0], 2); });
   })();
   const pack = document.getElementById('pack');
   const call = (fn, ret, types, args) => { try { return Module.ccall(fn, ret, types, args); } catch (e) { return null; } };
@@ -148,7 +157,7 @@
     pack.value = '';
   });
   const s = document.createElement('script');
-  s.src = 'pixelpets.js'; s.async = true;
+  s.src = 'pixelpets.js?v=__BUILD__'; s.async = true;
   s.onerror = () => { statusEl.textContent = 'Could not load pixelpets.js'; };
   document.body.appendChild(s);
 }

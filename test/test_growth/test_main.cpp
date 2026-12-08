@@ -74,12 +74,12 @@ void test_speed_bands(void) {
   TEST_ASSERT_EQUAL(Speed::Paused, speedFor(100, true));
 }
 
-// Adam: hatching takes 30 to 60 seconds of rubbing, no waiting.
-void test_egg_hatches_after_30_to_60_seconds_of_rubbing(void) {
+// Adam: hatching takes about 20 seconds of rubbing, no waiting.
+void test_egg_hatches_after_about_20_seconds_of_rubbing(void) {
   State s;
   uint32_t ms = 0;
   while (!readyToHatch(s)) { warm(s, 250); ms += 250; }   // a rub report every 250 ms
-  TEST_ASSERT_TRUE(ms >= 30000 && ms <= 60000);
+  TEST_ASSERT_TRUE(ms >= 15000 && ms <= 30000);
   TEST_ASSERT_EQUAL(kHatchRubSec * 1000u, ms);
 }
 
@@ -254,7 +254,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_daytime_window);
   RUN_TEST(test_speed_bands);
-  RUN_TEST(test_egg_hatches_after_30_to_60_seconds_of_rubbing);
+  RUN_TEST(test_egg_hatches_after_about_20_seconds_of_rubbing);
   RUN_TEST(test_pauses_between_rubs_do_not_warm);
   RUN_TEST(test_egg_does_not_grow);
   RUN_TEST(test_hatch_starts_full);
