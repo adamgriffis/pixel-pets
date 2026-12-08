@@ -1,4 +1,5 @@
 #include "packs_web.h"
+#include "parent_web.h"
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -41,6 +42,7 @@ void backHome() {
 }
 
 void handleChoose() {
+  if (!parent_web::gate()) return;
   String id = g_web->arg("id");
   if (!packs::setActive(id.c_str())) {
     g_web->send(400, "text/plain", String("Could not switch pet: ") + packs::lastError());
@@ -61,6 +63,7 @@ int petsUsing(const char*) { return 0; }
 #endif
 
 void handleDelete() {
+  if (!parent_web::gate()) return;
   const String id = g_web->arg("id");
   if (petsUsing(id.c_str()) > 0) {
     g_web->send(409, "text/plain", "A pet on this device is this species. Release it first.");
@@ -71,6 +74,7 @@ void handleDelete() {
 }
 
 void handleUploadChunk() {
+  if (!parent_web::allowed()) return;   // drop data from a visitor without the PIN
   HTTPUpload& up = g_web->upload();
   switch (up.status) {
     case UPLOAD_FILE_START:
@@ -98,6 +102,7 @@ void handleUploadChunk() {
 }
 
 void handleUploadDone() {
+  if (!parent_web::gate()) return;
   if (g_uploadTooBig) {
     remove(tmpPath().c_str());
     g_web->send(413, "text/plain", "Pack is larger than 512 KB");
@@ -111,6 +116,7 @@ void handleUploadDone() {
 }
 
 void handlePage() {
+  if (!parent_web::gate()) return;
   String h;
   h.reserve(2000);
   h += F("<!DOCTYPE html><html><head><meta charset='utf-8'>"

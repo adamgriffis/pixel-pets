@@ -34,6 +34,8 @@ static inline void sntpStop() {
 #include "ota.h"
 #include "packs_web.h"
 #include "pets_web.h"
+#include "parent_access.h"
+#include "parent_web.h"
 
 // Forward declaration for the file-static friendsSendPacket so the
 // non-blocking burst helpers in the anonymous namespace below can call
@@ -44,7 +46,6 @@ static void friendsSendPacket(uint8_t type, uint32_t eid = 0);
 
 namespace {
 
-constexpr const char* kAPName = TARGET_AP_NAME;
 constexpr uint32_t    kSetupTimeoutMs        = 5UL * 60UL * 1000UL;   // auto-cancel
 constexpr uint32_t    kConnectTestTimeoutMs  = 12000;
 constexpr uint32_t    kSubmittedHoldMs       = 500;
@@ -789,10 +790,10 @@ static String renderForm(const char* status) {
     "</style></head><body>"
     "<h1>" TARGET_NAME " WiFi</h1>"
     "<form method='POST' action='/save'>"
-    "<label>WLAN auswaehlen / Choose network:</label>"
+    "<label>Choose your home network:</label>"
     "<select id='ssidlist' onchange=\"var t=this.options[this.selectedIndex].text;"
     "document.getElementById('ssid').value=t.split(' (')[0];\">"
-    "<option value=''>-- bitte waehlen / please pick --</option>"
+    "<option value=''>-- pick one --</option>"
   );
   if (g_scanCount > 0) {
     for (int i = 0; i < g_scanCount && i < 30; ++i) {
@@ -805,15 +806,15 @@ static String renderForm(const char* status) {
       html += F(" dBm)</option>");
     }
   } else {
-    html += F("<option>(Scan laeuft...)</option>");
+    html += F("<option>(Looking for networks...)</option>");
   }
   html += F(
     "</select>"
-    "<label>SSID (manuell):</label>"
+    "<label>Or type the network name:</label>"
     "<input type='text' id='ssid' name='ssid' maxlength='32' required>"
-    "<label>Passwort / Password:</label>"
+    "<label>Password:</label>"
     "<input type='password' name='psk' maxlength='64'>"
-    "<button type='submit'>Verbinden / Connect</button>"
+    "<button type='submit'>Connect</button>"
     "</form>"
   );
   if (status && status[0]) {
@@ -839,7 +840,7 @@ static void handleSave() {
   ssid.trim();
   if (ssid.length() == 0) {
     g_web.send(200, "text/html",
-               renderForm("Fehler: SSID darf nicht leer sein."));
+               renderForm("Pick or type a network name."));
     return;
   }
   if (ssid.length() > 32) ssid = ssid.substring(0, 32);
@@ -858,8 +859,8 @@ static void handleSave() {
     "<meta http-equiv='refresh' content='3;url=/'></head>"
     "<body style='font-family:sans-serif;text-align:center;padding:30px;"
     "background:#1a0030;color:#eee;'>"
-    "<h2>" TARGET_NAME " verbindet...</h2>"
-    "<p>Ergebnis siehst du auf dem Geraet.</p>"
+    "<h2>" TARGET_NAME " is connecting...</h2>"
+    "<p>Look at the pet to see if it worked.</p>"
     "</body></html>");
   g_web.send(200, "text/html", resp);
 
@@ -899,7 +900,7 @@ void wifiSetupBegin() {
   WiFi.disconnect(true, true);
   delay(100);
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(kAPName);     // open
+  WiFi.softAP(parent_access::hotspotName());     // open
   delay(200);
 
   // Async scan now so the form has fresh results once it's loaded.
@@ -1740,17 +1741,20 @@ static String parentRenderHtml() {
   h += packs_web::parentPageSection(de);
   h += ota::parentPageSection(de);
 #endif
+  h += parent_web::parentPageSection();
   h += F("</body></html>");
   return h;
 }
 
 static void parentHandleRoot() {
   g_parentLastReqMs = millis();
+  if (!parent_web::gate()) return;
   g_parentWeb.send(200, "text/html; charset=utf-8", parentRenderHtml());
 }
 
 static void parentHandleSave() {
   g_parentLastReqMs = millis();
+  if (!parent_web::gate()) return;
   String v = g_parentWeb.arg("limit");
   int n = v.toInt();
   if (n < 5)   n = 5;
@@ -1767,6 +1771,7 @@ static void parentHandleSave() {
 
 static void parentHandleFind() {
   g_parentLastReqMs   = millis();
+  if (!parent_web::gate()) return;
   g_parentFindRequest = true;
   g_parentWeb.sendHeader("Location", "/?found=1", true);
   g_parentWeb.send(303, "text/plain", "");
@@ -1774,10 +1779,26 @@ static void parentHandleFind() {
 
 static void parentHandleStay() {
   g_parentLastReqMs = millis();
+  if (!parent_web::gate()) return;
   g_parentStayOn    = g_parentWeb.arg("on") == "1";
   Preferences p;
   if (p.begin("pixel", false)) { p.putBool("stw", g_parentStayOn); p.end(); }
   WiFi.setSleep(g_parentStayOn);
+  g_parentWeb.sendHeader("Location", "/", true);
+  g_parentWeb.send(303, "text/plain", "");
+}
+
+// New network name: saved now, mDNS answers to it right away. The setup
+// hotspot uses it the next time WiFi setup starts.
+static void parentHandleNet() {
+  g_parentLastReqMs = millis();
+  if (!parent_web::gate()) return;
+  parent_access::setHostName(g_parentWeb.arg("host").c_str());
+  if (g_parentMdnsRunning) {
+    MDNS.end();
+    g_parentMdnsRunning = MDNS.begin(parent_access::hostName());
+    if (g_parentMdnsRunning) MDNS.addService("http", "tcp", 80);
+  }
   g_parentWeb.sendHeader("Location", "/", true);
   g_parentWeb.send(303, "text/plain", "");
 }
@@ -1793,6 +1814,8 @@ static void parentStart() {
   g_parentWeb.on("/save", HTTP_POST, parentHandleSave);
   g_parentWeb.on("/find", HTTP_POST, parentHandleFind);
   g_parentWeb.on("/stay", HTTP_POST, parentHandleStay);
+  g_parentWeb.on("/net",  HTTP_POST, parentHandleNet);
+  parent_web::registerRoutes(g_parentWeb);
 #if TARGET_HAS_WIFI
   ota::registerRoutes(g_parentWeb);
   packs_web::registerRoutes(g_parentWeb);
@@ -1803,7 +1826,7 @@ static void parentStart() {
   g_parentWeb.onNotFound(parentHandleRoot);
   g_parentWeb.begin();
 
-  if (MDNS.begin(TARGET_MDNS_NAME)) {
+  if (MDNS.begin(parent_access::hostName())) {
     MDNS.addService("http", "tcp", 80);
     g_parentMdnsRunning = true;
   }
