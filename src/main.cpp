@@ -2059,6 +2059,32 @@ static uint32_t pickTravelCooldownSec(uint32_t now) {
   return kTravelCooldownMinSec + ((r >> 11) % range);
 }
 
+#if TARGET_PIXEL_UI
+// The pet lives on while the device is off: needs follow the wall clock at
+// the off-device rates (needs_logic.h). Wall time that millis() didn't see
+// is off time: the gap since the last save at boot, and in the simulator a
+// hidden tab or a Skip button. A gap under 3 s is clock jitter.
+static void catchUpOffTime(uint32_t nowMs) {
+  static uint32_t baseWall = 0, baseMs = 0;
+  const uint32_t wall = pets::localNow();
+  if (!wall) return;                            // clock not set yet
+  if (!baseWall) {                              // first call since boot
+    const uint32_t saved = g_pet.persisted.needsAt;
+    baseWall = (saved && saved <= wall) ? saved : wall;
+    baseMs   = nowMs;
+  }
+  if (wall < baseWall) { baseWall = wall; baseMs = nowMs; }   // clock went back
+  const int64_t offMs = (int64_t)(wall - baseWall) * 1000 - (int64_t)(uint32_t)(nowMs - baseMs);
+  if (offMs > 3000) {
+    catchUpNeeds(g_pet.persisted.needs, wall - (uint32_t)(offMs / 1000), wall);
+    baseWall = wall; baseMs = nowMs;
+  } else if (wall - baseWall >= 60) {
+    baseWall = wall; baseMs = nowMs;
+  }
+  g_pet.persisted.needsAt = wall;
+}
+#endif
+
 // Power the device off. In the simulator M5.Power.powerOff() returns and the
 // loop would keep running (and draining the meters) behind a black screen, so
 // the sim shows its own "off" screen and waits there for a tap.
@@ -7366,6 +7392,9 @@ void loop() {
   }
 #endif
 
+#if TARGET_PIXEL_UI
+  catchUpOffTime(now);
+#endif
   bool sleeping = (g_pet.face == Face::Sleeping);
   uint8_t energyBefore = g_pet.persisted.needs.energy;
   decayNeeds(g_pet.persisted.needs, now, g_pet.lastDecayMs, sleeping);
